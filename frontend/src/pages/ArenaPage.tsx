@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Camera } from "lucide-react";
+import { ArrowLeft, Camera, Tag } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ArenaCanvas } from "../engine3d/ArenaCanvas";
 import {
@@ -38,6 +38,10 @@ export function ArenaPage() {
   const setGraphicsQuality = usePlaybackStore(
     (state) => state.setGraphicsQuality
   );
+  const showJerseyBadges = usePlaybackStore((state) => state.showJerseyBadges);
+  const toggleJerseyBadges = usePlaybackStore(
+    (state) => state.toggleJerseyBadges
+  );
 
   const [telemetry, setTelemetry] = useState<{
     fps: number | null;
@@ -49,7 +53,7 @@ export function ArenaPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 2 · Milestone 2.3
+            Route: /arena · Phase 3 · Milestone 3.1
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -65,6 +69,21 @@ export function ArenaPage() {
               ? `${telemetry.fps} FPS · ${telemetry.drawCalls ?? "--"} CALLS`
               : "FPS: --"}
           </span>
+
+          <button
+            type="button"
+            aria-pressed={showJerseyBadges}
+            data-testid="toggle-badges-btn"
+            onClick={toggleJerseyBadges}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-medium transition-colors ${
+              showJerseyBadges
+                ? "border-[#00A3FF]/35 bg-[#00A3FF]/15 text-white"
+                : "border-white/10 bg-[#0E0E10] text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Tag className="h-3.5 w-3.5 text-[#00A3FF]" />
+            <span>Badges</span>
+          </button>
 
           {/* Graphics quality selector (High | Medium | Low) */}
           <div
@@ -193,8 +212,8 @@ export function ArenaPage() {
           <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
             Entities Mounted
           </p>
-          <p className="fv-telemetry mt-1 text-xs font-medium text-zinc-400">
-            STADIUM ONLY (PLAYERS PENDING)
+          <p className="fv-telemetry mt-1 text-xs font-medium text-zinc-100">
+            22 PLAYERS (HOME 4-3-3 vs AWAY 4-2-3-1)
           </p>
         </div>
       </section>

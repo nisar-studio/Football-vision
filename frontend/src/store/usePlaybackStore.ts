@@ -23,15 +23,18 @@ interface PlaybackState {
   cameraPreset: CameraPreset;
   presetTrigger: number;
   graphicsQuality: GraphicsQuality;
+  showJerseyBadges: boolean;
   setCameraPreset: (preset: CameraPreset) => void;
   setActivePresetLabel: (preset: CameraPreset) => void;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
+  toggleJerseyBadges: () => void;
 }
 
 export const usePlaybackStore = create<PlaybackState>((set) => ({
   cameraPreset: CameraPreset.INTRO,
   presetTrigger: 0,
   graphicsQuality: GraphicsQuality.HIGH,
+  showJerseyBadges: true,
 
   setCameraPreset: (cameraPreset) =>
     set((state) => ({
@@ -42,4 +45,7 @@ export const usePlaybackStore = create<PlaybackState>((set) => ({
   setActivePresetLabel: (cameraPreset) => set({ cameraPreset }),
 
   setGraphicsQuality: (graphicsQuality) => set({ graphicsQuality }),
+
+  toggleJerseyBadges: () =>
+    set((state) => ({ showJerseyBadges: !state.showJerseyBadges })),
 }));

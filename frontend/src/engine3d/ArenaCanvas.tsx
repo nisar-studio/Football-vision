@@ -15,6 +15,10 @@ import {
   usePlaybackStore,
 } from "../store/usePlaybackStore";
 import { CAMERA_POSES, CameraDirector } from "./camera/CameraDirector";
+import {
+  PlayersLayer,
+  type PlayersLayerHandle,
+} from "./entities/PlayersLayer";
 import { StadiumLighting } from "./lighting/StadiumLighting";
 import { Pitch } from "./stadium/Pitch";
 import { StadiumShell } from "./stadium/StadiumShell";
@@ -97,6 +101,8 @@ export interface ArenaCanvasProps {
 
 export function ArenaCanvas({ onTelemetrySample }: ArenaCanvasProps) {
   const graphicsQuality = usePlaybackStore((state) => state.graphicsQuality);
+  const showJerseyBadges = usePlaybackStore((state) => state.showJerseyBadges);
+  const playersLayerRef = useRef<PlayersLayerHandle | null>(null);
 
   const maxDprForQuality =
     graphicsQuality === GraphicsQuality.HIGH
@@ -188,6 +194,10 @@ export function ArenaCanvas({ onTelemetrySample }: ArenaCanvasProps) {
           <StadiumLighting graphicsQuality={graphicsQuality} />
           <Pitch />
           <StadiumShell />
+          <PlayersLayer
+            ref={playersLayerRef}
+            showJerseyBadges={showJerseyBadges}
+          />
           <CameraDirector />
           <TelemetryProbe onTelemetrySample={onTelemetrySample} />
         </Canvas>
