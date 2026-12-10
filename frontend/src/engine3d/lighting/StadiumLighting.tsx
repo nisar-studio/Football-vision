@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { GraphicsQuality } from "../../store/usePlaybackStore";
 
 interface TowerPose {
   position: [number, number, number];
@@ -13,7 +14,16 @@ const TOWER_CORNERS: TowerPose[] = [
   { position: [68, 0, 49], yaw: Math.atan2(-68, -49) },
 ];
 
-export function StadiumLighting() {
+export interface StadiumLightingProps {
+  graphicsQuality?: GraphicsQuality;
+}
+
+export function StadiumLighting({
+  graphicsQuality = GraphicsQuality.HIGH,
+}: StadiumLightingProps) {
+  const shadowsEnabled = graphicsQuality !== GraphicsQuality.LOW;
+  const shadowMapResolution: [number, number] =
+    graphicsQuality === GraphicsQuality.HIGH ? [2048, 2048] : [1024, 1024];
   const mastsRef = useRef<THREE.InstancedMesh | null>(null);
   const banksRef = useRef<THREE.InstancedMesh | null>(null);
   const podsRef = useRef<THREE.InstancedMesh | null>(null);
@@ -85,11 +95,12 @@ export function StadiumLighting() {
       <hemisphereLight args={["#bae6fd", "#09150e", 0.36]} />
 
       <directionalLight
+        key={graphicsQuality}
         position={[42, 56, 38]}
         intensity={1.85}
         color="#f8fafc"
-        castShadow
-        shadow-mapSize={[2048, 2048]}
+        castShadow={shadowsEnabled}
+        shadow-mapSize={shadowMapResolution}
         shadow-bias={-0.0004}
         shadow-camera-near={15}
         shadow-camera-far={155}

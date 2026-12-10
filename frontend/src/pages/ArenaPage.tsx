@@ -1,13 +1,44 @@
 import { useState } from "react";
-import { ArrowLeft, RotateCcw } from "lucide-react";
+import { ArrowLeft, Camera } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ArenaCanvas } from "../engine3d/ArenaCanvas";
+import {
+  CameraPreset,
+  GraphicsQuality,
+  usePlaybackStore,
+} from "../store/usePlaybackStore";
 import { useUIStore } from "../store/useUIStore";
+
+const CAMERA_PRESET_BUTTONS: Array<{
+  preset: CameraPreset;
+  label: string;
+}> = [
+  { preset: CameraPreset.BROADCAST, label: "Broadcast" },
+  { preset: CameraPreset.TACTICAL_TOP, label: "Tactical Top" },
+  { preset: CameraPreset.TOUCHLINE_VAR, label: "VAR Touchline" },
+  { preset: CameraPreset.GOAL_END, label: "Goal End" },
+];
+
+const QUALITY_OPTIONS: Array<{
+  value: GraphicsQuality;
+  label: string;
+}> = [
+  { value: GraphicsQuality.HIGH, label: "High" },
+  { value: GraphicsQuality.MEDIUM, label: "Medium" },
+  { value: GraphicsQuality.LOW, label: "Low" },
+];
 
 export function ArenaPage() {
   const apiStatus = useUIStore((state) => state.apiStatus);
   const apiHealth = useUIStore((state) => state.apiHealth);
-  const [resetSignal, setResetSignal] = useState(0);
+
+  const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
+  const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
+  const graphicsQuality = usePlaybackStore((state) => state.graphicsQuality);
+  const setGraphicsQuality = usePlaybackStore(
+    (state) => state.setGraphicsQuality
+  );
+
   const [telemetry, setTelemetry] = useState<{
     fps: number | null;
     drawCalls: number | null;
@@ -18,7 +49,7 @@ export function ArenaPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 2 · Milestone 2.2
+            Route: /arena · Phase 2 · Milestone 2.3
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -35,14 +66,32 @@ export function ArenaPage() {
               : "FPS: --"}
           </span>
 
-          <button
-            type="button"
-            onClick={() => setResetSignal((prev) => prev + 1)}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#00A3FF]/35 bg-[#00A3FF]/10 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-[#00A3FF]/60 hover:bg-[#00A3FF]/20"
+          {/* Graphics quality selector (High | Medium | Low) */}
+          <div
+            role="group"
+            aria-label="Graphics quality"
+            data-testid="quality-selector"
+            className="inline-flex items-center rounded-lg border border-white/10 bg-[#0E0E10] p-0.5"
           >
-            <RotateCcw className="h-3.5 w-3.5 text-[#00A3FF]" />
-            <span>Reset Camera</span>
-          </button>
+            {QUALITY_OPTIONS.map((opt) => {
+              const active = graphicsQuality === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setGraphicsQuality(opt.value)}
+                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+                    active
+                      ? "bg-[#00A3FF]/20 text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
           <Link
             to="/"
@@ -57,23 +106,56 @@ export function ArenaPage() {
       {/* 3D Stadium Pitch Viewport */}
       <section className="relative h-[62vh] min-h-[480px] max-h-[720px] w-full">
         <ArenaCanvas
-          resetSignal={resetSignal}
           onTelemetrySample={(fps, drawCalls) =>
             setTelemetry({ fps, drawCalls })
           }
         />
 
-        {/* Non-blocking telemetry overlay */}
+        {/* Non-blocking top telemetry pills */}
         <div className="pointer-events-none absolute left-4 top-4 flex flex-wrap items-center gap-2">
           <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[11px] text-zinc-200">
             105m × 68m FIFA PITCH · ORIGIN (0,0,0) · Y-UP
           </span>
         </div>
 
-        <div className="pointer-events-none absolute bottom-4 left-4 hidden sm:block">
+        <div className="pointer-events-none absolute right-4 top-4 hidden md:block">
           <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-400">
             ORBIT: DRAG · ZOOM: SCROLL · PAN: RIGHT-DRAG
           </span>
+        </div>
+
+        {/* Minimal floating dark-glass Camera Preset HUD */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-3">
+          <nav
+            aria-label="Camera presets"
+            data-testid="camera-preset-bar"
+            className="fv-glass pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1 rounded-full p-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.65)]"
+          >
+            <span className="hidden items-center gap-1.5 pl-2.5 pr-1 text-[10px] text-zinc-400 sm:inline-flex">
+              <Camera className="h-3.5 w-3.5 text-[#00A3FF]" />
+              <span className="fv-telemetry uppercase">CAM</span>
+            </span>
+
+            {CAMERA_PRESET_BUTTONS.map((item) => {
+              const isActive = cameraPreset === item.preset;
+              return (
+                <button
+                  key={item.preset}
+                  type="button"
+                  aria-pressed={isActive}
+                  data-preset={item.preset}
+                  onClick={() => setCameraPreset(item.preset)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    isActive
+                      ? "border border-[#00A3FF]/45 bg-[#00A3FF]/20 text-white shadow-[0_0_12px_rgba(0,163,255,0.2)]"
+                      : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
         </div>
       </section>
 
@@ -81,18 +163,18 @@ export function ArenaPage() {
       <section className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-4">
         <div className="bg-[#0B0B0D] p-4">
           <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
-            Pitch Bounds
+            Active Camera
           </p>
-          <p className="fv-telemetry mt-1 text-xs font-medium text-zinc-100">
-            X [-52.5, +52.5] · Z [-34.0, +34.0]
+          <p className="fv-telemetry mt-1 text-xs font-medium text-[#00A3FF]">
+            {cameraPreset}
           </p>
         </div>
         <div className="bg-[#0B0B0D] p-4">
           <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
-            Regulation Goals
+            Render Quality
           </p>
-          <p className="fv-telemetry mt-1 text-xs font-medium text-zinc-100">
-            7.32m × 2.44m @ X = ±52.5m
+          <p className="fv-telemetry mt-1 text-xs font-medium uppercase text-zinc-100">
+            {graphicsQuality} ({graphicsQuality === "low" ? "NO SHADOWS" : "SHADOWS ON"})
           </p>
         </div>
         <div className="bg-[#0B0B0D] p-4">
