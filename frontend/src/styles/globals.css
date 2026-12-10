@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --fv-bg-canvas: #050505;
+  --fv-bg-elevated: #0e0e10;
+  --fv-bg-glass: rgba(14, 14, 16, 0.72);
+  --fv-border-hairline: rgba(255, 255, 255, 0.08);
+  --fv-border-strong: rgba(255, 255, 255, 0.14);
+  --fv-text-primary: #f4f4f5;
+  --fv-text-secondary: #a1a1aa;
+  --fv-text-muted: #71717a;
+  --fv-accent-blue: #00a3ff;
+  --fv-accent-pitch: #22c55e;
+  --fv-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    sans-serif;
+  --fv-font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo,
+    Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background-color: var(--fv-bg-canvas);
+    color: var(--fv-text-primary);
+    font-family: var(--fv-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: rgba(0, 163, 255, 0.24);
+    color: #ffffff;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--fv-accent-blue);
+    outline-offset: 2px;
+  }
+}
+
+.fv-surface {
+  background-color: var(--fv-bg-elevated);
+  border: 1px solid var(--fv-border-hairline);
+}
+
+.fv-glass {
+  background: var(--fv-bg-glass);
+  border: 1px solid var(--fv-border-hairline);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.fv-glass-card {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.025) 0%,
+    rgba(14, 14, 16, 0.85) 100%
+  );
+  border: 1px solid var(--fv-border-hairline);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.fv-glass-card:hover {
+  border-color: var(--fv-border-strong);
+}
+
+.fv-telemetry {
+  font-family: var(--fv-font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.fv-grid-backdrop {
+  background-image:
+    radial-gradient(
+      ellipse 70% 45% at 50% -10%,
+      rgba(0, 163, 255, 0.1),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 45% 30% at 85% 15%,
+      rgba(34, 197, 94, 0.06),
+      transparent 70%
+    ),
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
