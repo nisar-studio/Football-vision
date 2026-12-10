@@ -16,7 +16,10 @@ export function PlayerInspectorCard({
   const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
   const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
+
+
   const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
+  const activeMatchDetail = usePlaybackStore((state) => state.activeMatchDetail);
 
   useEffect(() => {
     if (!selectedPlayerId) return;
@@ -33,7 +36,21 @@ export function PlayerInspectorCard({
     return null;
   }
 
-  const player = STARTING_TWENTY_TWO.find((p) => p.id === selectedPlayerId);
+  const fallbackPlayer = STARTING_TWENTY_TWO.find((p) => p.id === selectedPlayerId);
+  const activePlayer = activeMatchDetail?.players.find(
+    (p) => p.player_id === selectedPlayerId
+  );
+  const player = activePlayer
+    ? {
+        id: activePlayer.player_id,
+        team: activePlayer.team,
+        jerseyNumber: activePlayer.jersey_number,
+        fullName: activePlayer.full_name,
+        positionCode: activePlayer.position_role,
+        x: fallbackPlayer?.x ?? 0,
+        z: fallbackPlayer?.z ?? 0,
+      }
+    : fallbackPlayer;
   if (!player) {
     return null;
   }
@@ -55,7 +72,7 @@ export function PlayerInspectorCard({
     <aside
       aria-label="Player inspector"
       data-testid="player-inspector-card"
-      className="pointer-events-auto absolute right-4 top-4 z-20 w-72 rounded-xl border border-white/12 bg-[#0E0E10]/85 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+      className="pointer-events-auto absolute right-4 top-16 z-20 w-72 rounded-xl border border-white/12 bg-[#0E0E10]/85 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-xl"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">

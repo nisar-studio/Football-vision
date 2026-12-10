@@ -1,4 +1,12 @@
-import type { HealthResponse } from "../types/matchContract";
+import type {
+  HealthResponse,
+  MatchDetailResponse,
+  MatchEventsResponse,
+  MatchFramesResponse,
+  MatchListResponse,
+  MatchSummary,
+  SimulateMatchRequest,
+} from "../types/matchContract";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8000";
 
@@ -11,38 +19,140 @@ export function getApiBaseUrl(): string {
   return raw.replace(/\/+$/, "");
 }
 
-export async function fetchApiHealth(
-  timeoutMs = 4000
-): Promise<HealthResponse> {
+async function requestJson<T>(
+  path: string,
+  options: RequestInit = {},
+  timeoutMs = 15000
+): Promise<T> {
   const controller = new AbortController();
+  const externalSignal = options.signal;
+
+  const abortFromExternal = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", abortFromExternal, {
+        once: true,
+      });
+    }
+  }
+
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/v1/health`, {
-      method: "GET",
+    const response = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...options,
       headers: {
         Accept: "application/json",
+        ...options.headers,
       },
       signal: controller.signal,
     });
 
     if (!response.ok) {
-      throw new Error(`Health check failed with status ${response.status}`);
+      let detail = `Request failed with status ${response.status}`;
+      try {
+        const errPayload = (await response.json()) as { detail?: unknown };
+        if (typeof errPayload?.detail === "string") {
+          detail = errPayload.detail;
+        }
+      } catch {
+        // Keep status-based message when body is non-JSON.
+      }
+      throw new Error(detail);
     }
 
-    const payload: unknown = await response.json();
-    if (
-      typeof payload !== "object" ||
-      payload === null ||
-      (payload as Partial<HealthResponse>).status !== "ok" ||
-      typeof (payload as Partial<HealthResponse>).service !== "string" ||
-      typeof (payload as Partial<HealthResponse>).version !== "string"
-    ) {
-      throw new Error("Invalid health check response payload");
-    }
-
-    return payload as HealthResponse;
+    return (await response.json()) as T;
   } finally {
     window.clearTimeout(timeoutId);
+    externalSignal?.removeEventListener("abort", abortFromExternal);
   }
+}
+
+export async function fetchApiHealth(
+  timeoutMs = 4000
+): Promise<HealthResponse> {
+  const payload = await requestJson<unknown>(
+    "/api/v1/health",
+    { method: "GET" },
+    timeoutMs
+  );
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    (payload as Partial<HealthResponse>).status !== "ok" ||
+    typeof (payload as Partial<HealthResponse>).service !== "string" ||
+    typeof (payload as Partial<HealthResponse>).version !== "string"
+  ) {
+    throw new Error("Invalid health check response payload");
+  }
+  return payload as HealthResponse;
+}
+
+export async function listMatches(
+  signal?: AbortSignal
+): Promise<MatchListResponse> {
+  return requestJson<MatchListResponse>(
+    "/api/v1/matches",
+    { method: "GET", signal },
+    8000
+  );
+}
+
+export async function simulateMatch(
+  params: SimulateMatchRequest = {},
+  signal?: AbortSignal
+): Promise<MatchSummary> {
+  return requestJson<MatchSummary>(
+    "/api/v1/matches/simulate",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(params),
+      signal,
+    },
+    30000
+  );
+}
+
+export async function getMatchDetail(
+  id: string,
+  signal?: AbortSignal
+): Promise<MatchDetailResponse> {
+  return requestJson<MatchDetailResponse>(
+    `/api/v1/matches/${encodeURIComponent(id)}`,
+    { method: "GET", signal },
+    10000
+  );
+}
+
+export async function getMatchFrames(
+  id: string,
+  fromChunk = 0,
+  toChunk = 12,
+  signal?: AbortSignal
+): Promise<MatchFramesResponse> {
+  const query = new URLSearchParams({
+    from_chunk: String(fromChunk),
+    to_chunk: String(toChunk),
+  });
+  return requestJson<MatchFramesResponse>(
+    `/api/v1/matches/${encodeURIComponent(id)}/frames?${query.toString()}`,
+    { method: "GET", signal },
+    20000
+  );
+}
+
+export async function getMatchEvents(
+  id: string,
+  signal?: AbortSignal
+): Promise<MatchEventsResponse> {
+  return requestJson<MatchEventsResponse>(
+    `/api/v1/matches/${encodeURIComponent(id)}/events`,
+    { method: "GET", signal },
+    10000
+  );
 }

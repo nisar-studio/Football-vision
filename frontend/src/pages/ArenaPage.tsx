@@ -7,7 +7,9 @@ import {
 } from "../engine3d/ArenaCanvas";
 import { FSMAnimationState } from "../engine3d/entities/animationFSM";
 import { STARTING_TWENTY_TWO } from "../engine3d/entities/formationPresets";
+import { PlaybackBar } from "../features/arena/PlaybackBar";
 import { PlayerInspectorCard } from "../features/arena/PlayerInspectorCard";
+import { ScoreboardHUD } from "../features/arena/ScoreboardHUD";
 import {
   CameraPreset,
   GraphicsQuality,
@@ -53,12 +55,6 @@ export function ArenaPage() {
   const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
 
-  useEffect(() => {
-    return () => {
-      selectPlayer(null);
-    };
-  }, [selectPlayer]);
-
   const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
   const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
   const graphicsQuality = usePlaybackStore((state) => state.graphicsQuality);
@@ -77,6 +73,30 @@ export function ArenaPage() {
   const setTestPlayerId = usePlaybackStore((state) => state.setTestPlayerId);
   const testAnimState = usePlaybackStore((state) => state.testAnimState);
   const setTestAnimState = usePlaybackStore((state) => state.setTestAnimState);
+  const activeMatchId = usePlaybackStore((state) => state.activeMatchId);
+  const setIsPlaying = usePlaybackStore((state) => state.setIsPlaying);
+  const fetchMatchesList = usePlaybackStore((state) => state.fetchMatchesList);
+  const loadMatch = usePlaybackStore((state) => state.loadMatch);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMatchesList().then((matches) => {
+      if (
+        cancelled ||
+        matches.length === 0 ||
+        usePlaybackStore.getState().activeMatchId !== null
+      ) {
+        return;
+      }
+      void loadMatch(matches[0].match_id);
+    });
+
+    return () => {
+      cancelled = true;
+      setIsPlaying(false);
+      selectPlayer(null);
+    };
+  }, [fetchMatchesList, loadMatch, selectPlayer, setIsPlaying]);
 
   const [telemetry, setTelemetry] = useState<{
     fps: number | null;
@@ -91,7 +111,7 @@ export function ArenaPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 3 · Milestone 3.3
+            Route: /arena · Phase 4 · Milestone 4.4
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -123,20 +143,22 @@ export function ArenaPage() {
             <span>Badges</span>
           </button>
 
-          <button
-            type="button"
-            aria-pressed={animTestMode}
-            data-testid="toggle-anim-test-btn"
-            onClick={toggleAnimTestMode}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-medium transition-colors ${
-              animTestMode
-                ? "border-[#22C55E]/40 bg-[#22C55E]/15 text-white"
-                : "border-white/10 bg-[#0E0E10] text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <Activity className="h-3.5 w-3.5 text-[#22C55E]" />
-            <span>Anim Test</span>
-          </button>
+          {!activeMatchId ? (
+            <button
+              type="button"
+              aria-pressed={animTestMode}
+              data-testid="toggle-anim-test-btn"
+              onClick={toggleAnimTestMode}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-medium transition-colors ${
+                animTestMode
+                  ? "border-[#22C55E]/40 bg-[#22C55E]/15 text-white"
+                  : "border-white/10 bg-[#0E0E10] text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5 text-[#22C55E]" />
+              <span>Anim Test</span>
+            </button>
+          ) : null}
 
           {/* Graphics quality selector (High | Medium | Low) */}
           <div
@@ -175,8 +197,8 @@ export function ArenaPage() {
         </div>
       </div>
 
-      {/* Temporary Animation Test Mode Drawer */}
-      {animTestMode ? (
+      {/* Animation Test Mode Drawer (only shown when inspecting static formations before loading a match) */}
+      {!activeMatchId && animTestMode ? (
         <div
           data-testid="anim-test-drawer"
           className="fv-surface flex flex-col gap-3 rounded-xl p-4"
@@ -231,7 +253,7 @@ export function ArenaPage() {
       ) : null}
 
       {/* 3D Stadium Pitch Viewport */}
-      <section className="relative h-[62vh] min-h-[480px] max-h-[720px] w-full">
+      <section className="relative h-[70vh] min-h-[540px] max-h-[780px] w-full">
         <ArenaCanvas
           onTelemetrySample={(fps, drawCalls) =>
             setTelemetry({ fps, drawCalls })
@@ -239,18 +261,21 @@ export function ArenaPage() {
           onSelectedPlayerTelemetry={setSelectedTelemetry}
         />
 
-        {/* Non-blocking top-left pitch pill */}
-        <div className="pointer-events-none absolute left-4 top-4 flex flex-wrap items-center gap-2">
-          <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[11px] text-zinc-200">
-            105m × 68m FIFA PITCH · CLICK PLAYER TO INSPECT
+        {/* Top-left compact pitch pill (desktop only to avoid crowding top-center scoreboard) */}
+        <div className="pointer-events-none absolute left-3 top-3 hidden xl:block">
+          <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-300">
+            105m × 68m FIFA PITCH
           </span>
         </div>
 
-        {/* Hide orbit hint while inspector card occupies top-right */}
+        {/* Top-center Scoreboard HUD */}
+        <ScoreboardHUD />
+
+        {/* Top-right Orbit hint when inspector is closed (wide screens only) */}
         {!selectedPlayerId ? (
-          <div className="pointer-events-none absolute right-4 top-4 hidden md:block">
+          <div className="pointer-events-none absolute right-3 top-3 hidden xl:block">
             <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-400">
-              ORBIT: DRAG · ZOOM: SCROLL · PAN: RIGHT-DRAG
+              ORBIT · ZOOM · CLICK PLAYER
             </span>
           </div>
         ) : null}
@@ -258,12 +283,12 @@ export function ArenaPage() {
         {/* Floating Player Inspector Card (top-right when player is selected) */}
         <PlayerInspectorCard liveTelemetry={selectedTelemetry} />
 
-        {/* Minimal floating dark-glass Camera Preset HUD */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-3">
+        {/* Bottom Floating Dock: Camera Presets + Match Playback Timeline Bar */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
           <nav
             aria-label="Camera presets"
             data-testid="camera-preset-bar"
-            className="fv-glass pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1 rounded-full p-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.65)]"
+            className="fv-glass pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1 rounded-full p-1 shadow-[0_8px_28px_rgba(0,0,0,0.65)]"
           >
             <span className="hidden items-center gap-1.5 pl-2.5 pr-1 text-[10px] text-zinc-400 sm:inline-flex">
               <Camera className="h-3.5 w-3.5 text-[#00A3FF]" />
@@ -279,7 +304,7 @@ export function ArenaPage() {
                   aria-pressed={isActive}
                   data-preset={item.preset}
                   onClick={() => setCameraPreset(item.preset)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                     isActive
                       ? "border border-[#00A3FF]/45 bg-[#00A3FF]/20 text-white shadow-[0_0_12px_rgba(0,163,255,0.2)]"
                       : "border border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
@@ -290,6 +315,8 @@ export function ArenaPage() {
               );
             })}
           </nav>
+
+          <PlaybackBar />
         </div>
       </section>
 
@@ -325,10 +352,12 @@ export function ArenaPage() {
         </div>
         <div className="bg-[#0B0B0D] p-4">
           <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
-            Entities Mounted
+            Match Interpolation
           </p>
           <p className="fv-telemetry mt-1 text-xs font-medium text-zinc-100">
-            22 PLAYERS (CLICKABLE · FSM READY)
+            {activeMatchId
+              ? "10Hz UMDC → 60Hz (ZERO-ALLOC)"
+              : "22 PLAYERS · FORMATION STANDBY"}
           </p>
         </div>
       </section>

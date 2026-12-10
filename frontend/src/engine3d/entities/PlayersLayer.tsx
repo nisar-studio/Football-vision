@@ -8,8 +8,13 @@ import {
 } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { usePlaybackStore } from "../../store/usePlaybackStore";
+import { SHARED_INTERPOLATED_FRAME } from "../../store/frameBuffer";
+import {
+  playbackClockRef,
+  usePlaybackStore,
+} from "../../store/usePlaybackStore";
 import { useUIStore } from "../../store/useUIStore";
+import { AnimationState } from "../../types/matchContract";
 import {
   FSMAnimationState,
   PlayerAnimationController,
@@ -37,6 +42,16 @@ export interface PlayersLayerProps {
   showJerseyBadges?: boolean;
 }
 
+function mapContractStateToFsm(
+  contractState: AnimationState,
+  jerseyNumber: number
+): FSMAnimationState {
+  if (contractState === AnimationState.IDLE && jerseyNumber === 1) {
+    return FSMAnimationState.GK_READY;
+  }
+  return contractState;
+}
+
 export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
   function PlayersLayer({ showJerseyBadges = true }, ref) {
     const playerGroupsRef = useRef<Map<string, THREE.Group>>(new Map());
@@ -44,12 +59,14 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     const glbSlotsRef = useRef<
       Map<string, { bodyPivot: THREE.Group; glbMount: THREE.Group }>
     >(new Map());
+    const lastSeekVersionRef = useRef(-1);
     const sharedAssets = useMemo(() => createSharedPlayerAssets(), []);
     const animController = useMemo(() => new PlayerAnimationController(), []);
 
     const animTestMode = usePlaybackStore((state) => state.animTestMode);
     const testPlayerId = usePlaybackStore((state) => state.testPlayerId);
     const testAnimState = usePlaybackStore((state) => state.testAnimState);
+    const activeMatchId = usePlaybackStore((state) => state.activeMatchId);
 
     const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
     const hoveredPlayerId = useUIStore((state) => state.hoveredPlayerId);
@@ -79,7 +96,15 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     }, [animController, sharedAssets]);
 
     useEffect(() => {
+      if (activeMatchId) return;
+
       STARTING_TWENTY_TWO.forEach((p) => {
+        const group = playerGroupsRef.current.get(p.id);
+        if (group) {
+          group.position.set(p.x, 0, p.z);
+          group.rotation.y = p.yaw;
+        }
+
         const defaultState =
           p.positionCode === "GK"
             ? FSMAnimationState.GK_READY
@@ -100,12 +125,46 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           animController.setPlayerState(p.id, defaultState, 0);
         }
       });
-    }, [animTestMode, testPlayerId, testAnimState, animController]);
+    }, [activeMatchId, animTestMode, testPlayerId, testAnimState, animController]);
 
-    // Centralized 60Hz animation & selection halo pulse loop
+    // Centralized 60Hz interpolation application, skeletal/procedural animation & selection halo
     useFrame((state, delta) => {
       const elapsed = state.clock.elapsedTime;
-      animController.update(delta, elapsed);
+      const frame = SHARED_INTERPOLATED_FRAME;
+
+      if (frame.valid) {
+        const { isPlaying, playbackSpeed } = usePlaybackStore.getState();
+
+        frame.players.forEach((pf) => {
+          const group = playerGroupsRef.current.get(pf.playerId);
+          if (group) {
+            group.position.set(pf.x, 0, pf.z);
+            group.rotation.y = pf.yaw;
+          }
+          animController.setPlayerState(
+            pf.playerId,
+            mapContractStateToFsm(pf.animationState, pf.jerseyNumber),
+            pf.speed
+          );
+        });
+
+        const seekChanged = lastSeekVersionRef.current !== playbackClockRef.seekVersion;
+        if (seekChanged) {
+          lastSeekVersionRef.current = playbackClockRef.seekVersion;
+        }
+
+        const animDelta = isPlaying
+          ? delta * playbackSpeed
+          : seekChanged
+            ? 0.05
+            : 0;
+
+        if (animDelta > 0) {
+          animController.update(animDelta, playbackClockRef.current);
+        }
+      } else {
+        animController.update(delta, elapsed);
+      }
 
       const selId = useUIStore.getState().selectedPlayerId;
       if (selId) {
