@@ -13,11 +13,16 @@ import * as THREE from "three";
 import {
   CameraPreset,
   GraphicsQuality,
+  playbackClockRef,
   usePlaybackStore,
+
 } from "../store/usePlaybackStore";
+import { SHARED_INTERPOLATED_FRAME, frameBuffer, sampleInterpolatedFrame } from "../store/frameBuffer";
+
 import { useUIStore } from "../store/useUIStore";
 import { CAMERA_POSES, CameraDirector } from "./camera/CameraDirector";
 import type { FSMAnimationState } from "./entities/animationFSM";
+import { BallMesh } from "./entities/BallMesh";
 import {
   PlayersLayer,
   type PlayersLayerHandle,
@@ -77,6 +82,44 @@ class WebGLErrorBoundary extends Component<
     }
     return this.props.children;
   }
+}
+
+function PlaybackCoordinator() {
+  useFrame((_, delta) => {
+    const state = usePlaybackStore.getState();
+    if (
+      !state.activeMatchId ||
+      frameBuffer.getMatchId() !== state.activeMatchId ||
+      frameBuffer.getLoadedFrameCount() === 0
+    ) {
+      SHARED_INTERPOLATED_FRAME.valid = false;
+      return;
+    }
+
+    if (state.isPlaying) {
+      const nextTime = Math.min(
+        state.durationSeconds,
+        playbackClockRef.current + Math.min(delta, 0.1) * state.playbackSpeed
+      );
+      playbackClockRef.current = nextTime;
+
+      if (state.durationSeconds > 0 && nextTime >= state.durationSeconds) {
+        state.setIsPlaying(false);
+        state.syncCurrentTimeFromClock(state.durationSeconds);
+        playbackClockRef.lastUiSyncWallMs = performance.now();
+      } else {
+        const now = performance.now();
+        if (now - playbackClockRef.lastUiSyncWallMs >= 100) {
+          playbackClockRef.lastUiSyncWallMs = now;
+          state.syncCurrentTimeFromClock(nextTime);
+        }
+      }
+    }
+
+    sampleInterpolatedFrame(playbackClockRef.current, SHARED_INTERPOLATED_FRAME);
+  });
+
+  return null;
 }
 
 interface TelemetryProbeProps {
@@ -247,11 +290,15 @@ export function ArenaCanvas({
             <Pitch />
           </group>
           <StadiumShell />
+          <PlaybackCoordinator />
           <PlayersLayer
             ref={playersLayerRef}
             showJerseyBadges={showJerseyBadges}
           />
+
+          <BallMesh />
           <CameraDirector playersLayerRef={playersLayerRef} />
+
           <TelemetryProbe
             playersLayerRef={playersLayerRef}
             onTelemetrySample={onTelemetrySample}

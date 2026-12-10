@@ -178,3 +178,66 @@ export interface MatchListResponse {
   matches: MatchSummary[];
   total: number;
 }
+
+export interface SimulateMatchRequest {
+  seed?: number;
+  duration_seconds?: number;
+  home_formation?: string;
+  away_formation?: string;
+  title?: string;
+}
+
+export interface TeamDetail {
+  team_id: string;
+  name: string;
+  short_code: string;
+  primary_color: string;
+  secondary_color: string;
+  formation: string;
+}
+
+export interface MatchPlayerDetail {
+  player_id: string;
+  team_id: string;
+  team: TeamSide;
+  jersey_number: number;
+  full_name: string;
+  position_role: string;
+}
+
+export interface MatchDetailResponse {
+  match: MatchSummary;
+  home_team: TeamDetail;
+  away_team: TeamDetail;
+  players: MatchPlayerDetail[];
+  total_chunks: number;
+  chunk_duration_seconds: number;
+  ticks_per_chunk: number;
+  data_source: DataSourceType;
+}
+
+export interface MatchFrameChunkPayload {
+  chunk_index: number;
+  start_tick: number;
+  end_tick: number;
+  frame_count: number;
+  data_source: DataSourceType;
+  frames: MatchTickFrame[];
+}
+
+export interface MatchFramesResponse {
+  match_id: string;
+  from_chunk: number;
+  to_chunk: number;
+  total_chunks: number;
+  frame_rate_hz: number;
+  data_source: DataSourceType;
+  chunks: MatchFrameChunkPayload[];
+}
+
+export interface MatchEventsResponse {
+  match_id: string;
+  total: number;
+  data_source: DataSourceType;
+  events: MatchEvent[];
+}

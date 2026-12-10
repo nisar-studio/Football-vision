@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     app_env: str = "development"
     api_v1_prefix: str = "/api/v1"
+    database_url: str = "sqlite+aiosqlite:///./football_vision.db"
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173"]
     )

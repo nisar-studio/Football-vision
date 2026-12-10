@@ -1,0 +1,58 @@
+"""Deterministic match simulation and physics engine modules."""
+
+from app.engine.formations import (
+    FORMATION_4231,
+    FORMATION_433,
+    PossessionPhase,
+    compute_dynamic_anchor,
+    compute_kickoff_anchor,
+)
+from app.engine.physics import (
+    AIR_DENSITY,
+    BALL_MASS,
+    BALL_RADIUS,
+    DRAG_COEFFICIENT,
+    GOAL_DEPTH,
+    GOAL_HALF_WIDTH,
+    GOAL_HEIGHT,
+    GRAVITY,
+    MAGNUS_COEFF,
+    PITCH_HALF_LENGTH,
+    PITCH_HALF_WIDTH,
+    POST_RADIUS,
+    RESTITUTION_TURF,
+    SUBSTEP_DT,
+    BallPhysicsEngine,
+    BallState,
+    BoundaryStatus,
+    Vec3Tuple,
+)
+from app.engine.simulator import DeterministicMatchSimulator, SimulationResult
+
+__all__ = [
+    "AIR_DENSITY",
+    "BALL_MASS",
+    "BALL_RADIUS",
+    "BoundaryStatus",
+    "BallPhysicsEngine",
+    "BallState",
+    "DRAG_COEFFICIENT",
+    "DeterministicMatchSimulator",
+    "FORMATION_4231",
+    "FORMATION_433",
+    "GOAL_DEPTH",
+    "GOAL_HALF_WIDTH",
+    "GOAL_HEIGHT",
+    "GRAVITY",
+    "MAGNUS_COEFF",
+    "PITCH_HALF_LENGTH",
+    "PITCH_HALF_WIDTH",
+    "POST_RADIUS",
+    "PossessionPhase",
+    "RESTITUTION_TURF",
+    "SUBSTEP_DT",
+    "SimulationResult",
+    "Vec3Tuple",
+    "compute_dynamic_anchor",
+    "compute_kickoff_anchor",
+]
