@@ -2,11 +2,12 @@ import {
   Component,
   type ErrorInfo,
   type ReactNode,
+  type RefObject,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, type ThreeEvent, useFrame } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import {
@@ -14,10 +15,23 @@ import {
   GraphicsQuality,
   usePlaybackStore,
 } from "../store/usePlaybackStore";
+import { useUIStore } from "../store/useUIStore";
 import { CAMERA_POSES, CameraDirector } from "./camera/CameraDirector";
+import type { FSMAnimationState } from "./entities/animationFSM";
+import {
+  PlayersLayer,
+  type PlayersLayerHandle,
+} from "./entities/PlayersLayer";
 import { StadiumLighting } from "./lighting/StadiumLighting";
 import { Pitch } from "./stadium/Pitch";
 import { StadiumShell } from "./stadium/StadiumShell";
+
+export interface SelectedPlayerTelemetry {
+  playerId: string;
+  x: number;
+  z: number;
+  animState: FSMAnimationState;
+}
 
 function checkWebGLSupport(): boolean {
   if (typeof window === "undefined") {
@@ -66,25 +80,54 @@ class WebGLErrorBoundary extends Component<
 }
 
 interface TelemetryProbeProps {
+  playersLayerRef: RefObject<PlayersLayerHandle | null>;
   onTelemetrySample?: (fps: number, drawCalls: number) => void;
+  onSelectedPlayerTelemetry?: (sample: SelectedPlayerTelemetry | null) => void;
 }
 
-function TelemetryProbe({ onTelemetrySample }: TelemetryProbeProps) {
+function TelemetryProbe({
+  playersLayerRef,
+  onTelemetrySample,
+  onSelectedPlayerTelemetry,
+}: TelemetryProbeProps) {
   const framesRef = useRef(0);
-  const lastSampleRef = useRef(0);
+  const lastFpsSampleRef = useRef(0);
+  const lastPlayerSampleRef = useRef(0);
 
   useFrame((state) => {
-    if (!onTelemetrySample) return;
-    framesRef.current += 1;
     const elapsed = state.clock.elapsedTime;
-    if (elapsed - lastSampleRef.current >= 0.5) {
-      const fps = Math.round(
-        framesRef.current / Math.max(0.001, elapsed - lastSampleRef.current)
-      );
-      const drawCalls = state.gl.info.render.calls;
-      framesRef.current = 0;
-      lastSampleRef.current = elapsed;
-      onTelemetrySample(fps, drawCalls);
+
+    if (onTelemetrySample) {
+      framesRef.current += 1;
+      if (elapsed - lastFpsSampleRef.current >= 0.5) {
+        const fps = Math.round(
+          framesRef.current / Math.max(0.001, elapsed - lastFpsSampleRef.current)
+        );
+        const drawCalls = state.gl.info.render.calls;
+        framesRef.current = 0;
+        lastFpsSampleRef.current = elapsed;
+        onTelemetrySample(fps, drawCalls);
+      }
+    }
+
+    if (onSelectedPlayerTelemetry && elapsed - lastPlayerSampleRef.current >= 0.1) {
+      lastPlayerSampleRef.current = elapsed;
+      const selectedId = useUIStore.getState().selectedPlayerId;
+      if (!selectedId) {
+        onSelectedPlayerTelemetry(null);
+      } else {
+        const group = playersLayerRef.current?.getPlayerGroup(selectedId);
+        const animState =
+          playersLayerRef.current?.getPlayerAnimationState(selectedId);
+        if (group && animState) {
+          onSelectedPlayerTelemetry({
+            playerId: selectedId,
+            x: group.position.x,
+            z: group.position.z,
+            animState,
+          });
+        }
+      }
     }
   });
 
@@ -93,10 +136,17 @@ function TelemetryProbe({ onTelemetrySample }: TelemetryProbeProps) {
 
 export interface ArenaCanvasProps {
   onTelemetrySample?: (fps: number, drawCalls: number) => void;
+  onSelectedPlayerTelemetry?: (sample: SelectedPlayerTelemetry | null) => void;
 }
 
-export function ArenaCanvas({ onTelemetrySample }: ArenaCanvasProps) {
+export function ArenaCanvas({
+  onTelemetrySample,
+  onSelectedPlayerTelemetry,
+}: ArenaCanvasProps) {
   const graphicsQuality = usePlaybackStore((state) => state.graphicsQuality);
+  const showJerseyBadges = usePlaybackStore((state) => state.showJerseyBadges);
+  const selectPlayer = useUIStore((state) => state.selectPlayer);
+  const playersLayerRef = useRef<PlayersLayerHandle | null>(null);
 
   const maxDprForQuality =
     graphicsQuality === GraphicsQuality.HIGH
@@ -131,6 +181,12 @@ export function ArenaCanvas({ onTelemetrySample }: ArenaCanvasProps) {
       canvas.removeEventListener("webglcontextlost", handleLost);
     };
   }, [contextLost]);
+
+  const handleEmptyTurfClick = (e: ThreeEvent<MouseEvent>) => {
+    if (e.delta > 5) return;
+    e.stopPropagation();
+    selectPlayer(null);
+  };
 
   const fallback = (
     <div
@@ -176,6 +232,7 @@ export function ArenaCanvas({ onTelemetrySample }: ArenaCanvasProps) {
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}
+          onPointerMissed={() => selectPlayer(null)}
           onCreated={({ gl }) => {
             glCanvasRef.current = gl.domElement;
           }}
@@ -186,10 +243,20 @@ export function ArenaCanvas({ onTelemetrySample }: ArenaCanvasProps) {
           />
 
           <StadiumLighting graphicsQuality={graphicsQuality} />
-          <Pitch />
+          <group onClick={handleEmptyTurfClick}>
+            <Pitch />
+          </group>
           <StadiumShell />
-          <CameraDirector />
-          <TelemetryProbe onTelemetrySample={onTelemetrySample} />
+          <PlayersLayer
+            ref={playersLayerRef}
+            showJerseyBadges={showJerseyBadges}
+          />
+          <CameraDirector playersLayerRef={playersLayerRef} />
+          <TelemetryProbe
+            playersLayerRef={playersLayerRef}
+            onTelemetrySample={onTelemetrySample}
+            onSelectedPlayerTelemetry={onSelectedPlayerTelemetry}
+          />
         </Canvas>
       </div>
     </WebGLErrorBoundary>

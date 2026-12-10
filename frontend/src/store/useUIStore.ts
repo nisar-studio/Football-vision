@@ -9,8 +9,12 @@ interface UIState {
   apiStatus: ApiStatus;
   apiHealth: HealthResponse | null;
   activeNav: ActiveNav;
+  selectedPlayerId: string | null;
+  hoveredPlayerId: string | null;
   setApiStatus: (status: ApiStatus) => void;
   setActiveNav: (nav: ActiveNav) => void;
+  selectPlayer: (id: string | null) => void;
+  setHoveredPlayerId: (id: string | null) => void;
   checkApiHealth: () => Promise<void>;
 }
 
@@ -18,10 +22,16 @@ export const useUIStore = create<UIState>((set) => ({
   apiStatus: "checking",
   apiHealth: null,
   activeNav: "overview",
+  selectedPlayerId: null,
+  hoveredPlayerId: null,
 
   setApiStatus: (apiStatus) => set({ apiStatus }),
 
   setActiveNav: (activeNav) => set({ activeNav }),
+
+  selectPlayer: (selectedPlayerId) => set({ selectedPlayerId }),
+
+  setHoveredPlayerId: (hoveredPlayerId) => set({ hoveredPlayerId }),
 
   checkApiHealth: async () => {
     try {
