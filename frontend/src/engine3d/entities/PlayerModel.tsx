@@ -1,6 +1,7 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { TeamSide } from "../../types/matchContract";
+import type { PlayerJointRig } from "./animationFSM";
 import type { FormationPlayerSpec } from "./formationPresets";
 
 export type KitType = "homeOutfield" | "awayOutfield" | "homeGk" | "awayGk";
@@ -121,18 +122,15 @@ function createJerseyBadgeTexture(
   if (ctx) {
     ctx.clearRect(0, 0, size, size);
 
-    // Dark glass disc
     ctx.beginPath();
     ctx.arc(64, 64, 48, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(8, 10, 14, 0.88)";
     ctx.fill();
 
-    // Kit-colored crisp ring border
     ctx.lineWidth = 6;
     ctx.strokeStyle = ringColor;
     ctx.stroke();
 
-    // Jersey number text
     ctx.fillStyle = "#FFFFFF";
     ctx.font = "700 50px Inter, system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
@@ -211,7 +209,6 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
     }),
   };
 
-  // UV-quadrant-mapped articulated body part geometries (~1.78m tall, boots at y = 0.0)
   const head = remapUVQuadrant(
     new THREE.SphereGeometry(0.135, 16, 14),
     0.04,
@@ -310,15 +307,35 @@ export interface PlayerModelProps {
   player: FormationPlayerSpec;
   assets: SharedPlayerAssets;
   showBadge: boolean;
-  groupRef?: (node: THREE.Group | null) => void;
+  onMountRig?: (
+    player: FormationPlayerSpec,
+    rig: PlayerJointRig,
+    glbMount: THREE.Group
+  ) => void;
+  onUnmountRig?: (playerId: string) => void;
 }
 
 export function PlayerModel({
   player,
   assets,
   showBadge,
-  groupRef,
+  onMountRig,
+  onUnmountRig,
 }: PlayerModelProps) {
+  const rootRef = useRef<THREE.Group | null>(null);
+  const bodyPivotRef = useRef<THREE.Group | null>(null);
+  const torsoRef = useRef<THREE.Group | null>(null);
+  const headRef = useRef<THREE.Group | null>(null);
+  const leftShoulderRef = useRef<THREE.Group | null>(null);
+  const rightShoulderRef = useRef<THREE.Group | null>(null);
+  const leftElbowRef = useRef<THREE.Group | null>(null);
+  const rightElbowRef = useRef<THREE.Group | null>(null);
+  const leftHipRef = useRef<THREE.Group | null>(null);
+  const rightHipRef = useRef<THREE.Group | null>(null);
+  const leftKneeRef = useRef<THREE.Group | null>(null);
+  const rightKneeRef = useRef<THREE.Group | null>(null);
+  const glbMountRef = useRef<THREE.Group | null>(null);
+
   const kit = resolveKitType(player);
   const kitMaterial = assets.materials[kit];
   const ringMaterial = assets.ringMaterials[kit];
@@ -335,14 +352,57 @@ export function PlayerModel({
     };
   }, [badgeTexture]);
 
+  useEffect(() => {
+    if (
+      !rootRef.current ||
+      !bodyPivotRef.current ||
+      !torsoRef.current ||
+      !headRef.current ||
+      !leftShoulderRef.current ||
+      !rightShoulderRef.current ||
+      !leftElbowRef.current ||
+      !rightElbowRef.current ||
+      !leftHipRef.current ||
+      !rightHipRef.current ||
+      !leftKneeRef.current ||
+      !rightKneeRef.current ||
+      !glbMountRef.current
+    ) {
+      return;
+    }
+
+    onMountRig?.(
+      player,
+      {
+        root: rootRef.current,
+        bodyPivot: bodyPivotRef.current,
+        torso: torsoRef.current,
+        head: headRef.current,
+        leftShoulder: leftShoulderRef.current,
+        rightShoulder: rightShoulderRef.current,
+        leftElbow: leftElbowRef.current,
+        rightElbow: rightElbowRef.current,
+        leftHip: leftHipRef.current,
+        rightHip: rightHipRef.current,
+        leftKnee: leftKneeRef.current,
+        rightKnee: rightKneeRef.current,
+      },
+      glbMountRef.current
+    );
+
+    return () => {
+      onUnmountRig?.(player.id);
+    };
+  }, [player, onMountRig, onUnmountRig]);
+
   return (
     <group
-      ref={groupRef}
+      ref={rootRef}
       name={player.id}
       position={[player.x, 0, player.z]}
       rotation={[0, player.yaw, 0]}
     >
-      {/* Subtle ground ring on y = 0.022 (above turf & lines) */}
+      {/* Subtle ground ring on y = 0.022 */}
       <mesh
         position={[0, 0.022, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
@@ -350,124 +410,150 @@ export function PlayerModel({
         material={ringMaterial}
       />
 
-      {/* Pelvis / Hips */}
-      <mesh
-        position={[0, 0.91, 0]}
-        geometry={geometries.hips}
-        material={kitMaterial}
-        castShadow
-        receiveShadow
-      />
+      {/* Optional GLB Skeletal rig slot (populated automatically if player_rig.glb exists) */}
+      <group ref={glbMountRef} visible={false} />
 
-      {/* Torso / Jersey Chest */}
-      <mesh
-        position={[0, 1.2, 0]}
-        geometry={geometries.torso}
-        material={kitMaterial}
-        castShadow
-        receiveShadow
-      />
-
-      {/* Head (top ~1.78m) */}
-      <mesh
-        position={[0, 1.62, 0]}
-        geometry={geometries.head}
-        material={kitMaterial}
-        castShadow
-        receiveShadow
-      />
-
-      {/* Left Arm (articulated shoulder -> elbow) */}
-      <group position={[0.25, 1.38, 0]} rotation={[0, 0, -0.08]}>
+      {/* Procedural articulated body hierarchy */}
+      <group ref={bodyPivotRef}>
+        {/* Pelvis / Hips */}
         <mesh
-          position={[0, -0.135, 0]}
-          geometry={geometries.upperArm}
-          material={kitMaterial}
-          castShadow
-        />
-        <group position={[0, -0.27, 0]} rotation={[-0.18, 0, 0.04]}>
-          <mesh
-            position={[0, -0.125, 0]}
-            geometry={geometries.lowerArm}
-            material={kitMaterial}
-            castShadow
-          />
-        </group>
-      </group>
-
-      {/* Right Arm (articulated shoulder -> elbow) */}
-      <group position={[-0.25, 1.38, 0]} rotation={[0, 0, 0.08]}>
-        <mesh
-          position={[0, -0.135, 0]}
-          geometry={geometries.upperArm}
-          material={kitMaterial}
-          castShadow
-        />
-        <group position={[0, -0.27, 0]} rotation={[-0.18, 0, -0.04]}>
-          <mesh
-            position={[0, -0.125, 0]}
-            geometry={geometries.lowerArm}
-            material={kitMaterial}
-            castShadow
-          />
-        </group>
-      </group>
-
-      {/* Left Leg (hip y=0.86 -> knee y=0.48 -> ankle y=0.10 -> boot y=[0.00, 0.10]) */}
-      <group position={[0.105, 0.86, 0]}>
-        <mesh
-          position={[0, -0.19, 0]}
-          geometry={geometries.thigh}
+          position={[0, 0.91, 0]}
+          geometry={geometries.hips}
           material={kitMaterial}
           castShadow
           receiveShadow
         />
-        <group position={[0, -0.38, 0]}>
+
+        {/* Torso pivot at waist (y = 0.96) */}
+        <group ref={torsoRef} position={[0, 0.96, 0]}>
+          <mesh
+            position={[0, 0.24, 0]}
+            geometry={geometries.torso}
+            material={kitMaterial}
+            castShadow
+            receiveShadow
+          />
+
+          {/* Head pivot at neck (y = 1.44) */}
+          <group ref={headRef} position={[0, 0.48, 0]}>
+            <mesh
+              position={[0, 0.18, 0]}
+              geometry={geometries.head}
+              material={kitMaterial}
+              castShadow
+              receiveShadow
+            />
+          </group>
+
+          {/* Left Arm (shoulder y = 1.38 -> elbow) */}
+          <group
+            ref={leftShoulderRef}
+            position={[0.25, 0.42, 0]}
+            rotation={[0, 0, -0.08]}
+          >
+            <mesh
+              position={[0, -0.135, 0]}
+              geometry={geometries.upperArm}
+              material={kitMaterial}
+              castShadow
+            />
+            <group
+              ref={leftElbowRef}
+              position={[0, -0.27, 0]}
+              rotation={[-0.18, 0, 0.04]}
+            >
+              <mesh
+                position={[0, -0.125, 0]}
+                geometry={geometries.lowerArm}
+                material={kitMaterial}
+                castShadow
+              />
+            </group>
+          </group>
+
+          {/* Right Arm (shoulder y = 1.38 -> elbow) */}
+          <group
+            ref={rightShoulderRef}
+            position={[-0.25, 0.42, 0]}
+            rotation={[0, 0, 0.08]}
+          >
+            <mesh
+              position={[0, -0.135, 0]}
+              geometry={geometries.upperArm}
+              material={kitMaterial}
+              castShadow
+            />
+            <group
+              ref={rightElbowRef}
+              position={[0, -0.27, 0]}
+              rotation={[-0.18, 0, -0.04]}
+            >
+              <mesh
+                position={[0, -0.125, 0]}
+                geometry={geometries.lowerArm}
+                material={kitMaterial}
+                castShadow
+              />
+            </group>
+          </group>
+        </group>
+
+        {/* Left Leg (hip y=0.86 -> knee y=0.48 -> ankle y=0.10 -> boot y=[0.00, 0.10]) */}
+        <group ref={leftHipRef} position={[0.105, 0.86, 0]}>
           <mesh
             position={[0, -0.19, 0]}
-            geometry={geometries.shin}
+            geometry={geometries.thigh}
             material={kitMaterial}
             castShadow
             receiveShadow
           />
+          <group ref={leftKneeRef} position={[0, -0.38, 0]}>
+            <mesh
+              position={[0, -0.19, 0]}
+              geometry={geometries.shin}
+              material={kitMaterial}
+              castShadow
+              receiveShadow
+            />
+            <mesh
+              position={[0, -0.43, 0.045]}
+              geometry={geometries.boot}
+              material={kitMaterial}
+              castShadow
+              receiveShadow
+            />
+          </group>
+        </group>
+
+        {/* Right Leg (hip y=0.86 -> knee y=0.48 -> ankle y=0.10 -> boot y=[0.00, 0.10]) */}
+        <group ref={rightHipRef} position={[-0.105, 0.86, 0]}>
           <mesh
-            position={[0, -0.43, 0.045]}
-            geometry={geometries.boot}
+            position={[0, -0.19, 0]}
+            geometry={geometries.thigh}
             material={kitMaterial}
             castShadow
             receiveShadow
           />
+          <group ref={rightKneeRef} position={[0, -0.38, 0]}>
+            <mesh
+              position={[0, -0.19, 0]}
+              geometry={geometries.shin}
+              material={kitMaterial}
+              castShadow
+              receiveShadow
+            />
+            <mesh
+              position={[0, -0.43, 0.045]}
+              geometry={geometries.boot}
+              material={kitMaterial}
+              castShadow
+              receiveShadow
+            />
+          </group>
         </group>
       </group>
 
-      {/* Right Leg (hip y=0.86 -> knee y=0.48 -> ankle y=0.10 -> boot y=[0.00, 0.10]) */}
-      <group position={[-0.105, 0.86, 0]}>
-        <mesh
-          position={[0, -0.19, 0]}
-          geometry={geometries.thigh}
-          material={kitMaterial}
-          castShadow
-          receiveShadow
-        />
-        <group position={[0, -0.38, 0]}>
-          <mesh
-            position={[0, -0.19, 0]}
-            geometry={geometries.shin}
-            material={kitMaterial}
-            castShadow
-            receiveShadow
-          />
-          <mesh
-            position={[0, -0.43, 0.045]}
-            geometry={geometries.boot}
-            material={kitMaterial}
-            castShadow
-            receiveShadow
-          />
-        </group>
-      </group>
-
-      {/* Lightweight CanvasTexture Sprite jersey badge (no heavy DOM <Html>) */}
+      {/* Lightweight CanvasTexture Sprite jersey badge */}
       {showBadge ? (
         <sprite position={[0, 2.26, 0]} scale={[0.92, 0.92, 1]}>
           <spriteMaterial

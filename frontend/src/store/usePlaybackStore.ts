@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { FSMAnimationState } from "../engine3d/entities/animationFSM";
 
 export const CameraPreset = {
   INTRO: "INTRO",
@@ -24,10 +25,16 @@ interface PlaybackState {
   presetTrigger: number;
   graphicsQuality: GraphicsQuality;
   showJerseyBadges: boolean;
+  animTestMode: boolean;
+  testPlayerId: string;
+  testAnimState: FSMAnimationState;
   setCameraPreset: (preset: CameraPreset) => void;
   setActivePresetLabel: (preset: CameraPreset) => void;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
   toggleJerseyBadges: () => void;
+  toggleAnimTestMode: () => void;
+  setTestPlayerId: (playerId: string) => void;
+  setTestAnimState: (state: FSMAnimationState) => void;
 }
 
 export const usePlaybackStore = create<PlaybackState>((set) => ({
@@ -35,6 +42,9 @@ export const usePlaybackStore = create<PlaybackState>((set) => ({
   presetTrigger: 0,
   graphicsQuality: GraphicsQuality.HIGH,
   showJerseyBadges: true,
+  animTestMode: false,
+  testPlayerId: "away-9",
+  testAnimState: FSMAnimationState.IDLE,
 
   setCameraPreset: (cameraPreset) =>
     set((state) => ({
@@ -48,4 +58,11 @@ export const usePlaybackStore = create<PlaybackState>((set) => ({
 
   toggleJerseyBadges: () =>
     set((state) => ({ showJerseyBadges: !state.showJerseyBadges })),
+
+  toggleAnimTestMode: () =>
+    set((state) => ({ animTestMode: !state.animTestMode })),
+
+  setTestPlayerId: (testPlayerId) => set({ testPlayerId }),
+
+  setTestAnimState: (testAnimState) => set({ testAnimState }),
 }));

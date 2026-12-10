@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { ArrowLeft, Camera, Tag } from "lucide-react";
+import { Activity, ArrowLeft, Camera, Tag } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ArenaCanvas } from "../engine3d/ArenaCanvas";
+import { FSMAnimationState } from "../engine3d/entities/animationFSM";
+import { STARTING_TWENTY_TWO } from "../engine3d/entities/formationPresets";
 import {
   CameraPreset,
   GraphicsQuality,
@@ -28,6 +30,19 @@ const QUALITY_OPTIONS: Array<{
   { value: GraphicsQuality.LOW, label: "Low" },
 ];
 
+const TEST_ANIM_STATES: FSMAnimationState[] = [
+  FSMAnimationState.IDLE,
+  FSMAnimationState.JOG,
+  FSMAnimationState.SPRINT,
+  FSMAnimationState.PASS,
+  FSMAnimationState.SHOOT,
+  FSMAnimationState.TACKLE,
+  FSMAnimationState.STUMBLE,
+  FSMAnimationState.GK_READY,
+  FSMAnimationState.GK_DIVE_LEFT,
+  FSMAnimationState.GK_DIVE_RIGHT,
+];
+
 export function ArenaPage() {
   const apiStatus = useUIStore((state) => state.apiStatus);
   const apiHealth = useUIStore((state) => state.apiHealth);
@@ -42,6 +57,14 @@ export function ArenaPage() {
   const toggleJerseyBadges = usePlaybackStore(
     (state) => state.toggleJerseyBadges
   );
+  const animTestMode = usePlaybackStore((state) => state.animTestMode);
+  const toggleAnimTestMode = usePlaybackStore(
+    (state) => state.toggleAnimTestMode
+  );
+  const testPlayerId = usePlaybackStore((state) => state.testPlayerId);
+  const setTestPlayerId = usePlaybackStore((state) => state.setTestPlayerId);
+  const testAnimState = usePlaybackStore((state) => state.testAnimState);
+  const setTestAnimState = usePlaybackStore((state) => state.setTestAnimState);
 
   const [telemetry, setTelemetry] = useState<{
     fps: number | null;
@@ -53,7 +76,7 @@ export function ArenaPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 3 · Milestone 3.1
+            Route: /arena · Phase 3 · Milestone 3.2
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -83,6 +106,21 @@ export function ArenaPage() {
           >
             <Tag className="h-3.5 w-3.5 text-[#00A3FF]" />
             <span>Badges</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={animTestMode}
+            data-testid="toggle-anim-test-btn"
+            onClick={toggleAnimTestMode}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-medium transition-colors ${
+              animTestMode
+                ? "border-[#22C55E]/40 bg-[#22C55E]/15 text-white"
+                : "border-white/10 bg-[#0E0E10] text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Activity className="h-3.5 w-3.5 text-[#22C55E]" />
+            <span>Anim Test</span>
           </button>
 
           {/* Graphics quality selector (High | Medium | Low) */}
@@ -121,6 +159,61 @@ export function ArenaPage() {
           </Link>
         </div>
       </div>
+
+      {/* Temporary Animation Test Mode Drawer */}
+      {animTestMode ? (
+        <div
+          data-testid="anim-test-drawer"
+          className="fv-surface flex flex-col gap-3 rounded-xl p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="fv-telemetry text-[11px] uppercase text-[#22C55E]">
+              Animation FSM Test Mode · Procedural / GLB Ready
+            </span>
+
+            <label className="flex items-center gap-2 text-xs text-zinc-400">
+              <span className="fv-telemetry text-[10px] uppercase">Player</span>
+              <select
+                data-testid="anim-test-player-select"
+                value={testPlayerId}
+                onChange={(e) => setTestPlayerId(e.target.value)}
+                className="rounded-md border border-white/15 bg-[#050505] px-2.5 py-1 text-xs text-zinc-100"
+              >
+                {STARTING_TWENTY_TWO.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.team} #{p.jerseyNumber} {p.positionCode} ({p.fullName})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div
+            data-testid="anim-test-states"
+            className="flex flex-wrap gap-1.5"
+          >
+            {TEST_ANIM_STATES.map((st) => {
+              const active = testAnimState === st;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  aria-pressed={active}
+                  data-anim-state={st}
+                  onClick={() => setTestAnimState(st)}
+                  className={`fv-telemetry rounded-md border px-2.5 py-1 text-[11px] transition-colors ${
+                    active
+                      ? "border-[#22C55E]/50 bg-[#22C55E]/20 text-white"
+                      : "border-white/10 bg-[#050505] text-zinc-400 hover:border-white/20 hover:text-zinc-200"
+                  }`}
+                >
+                  {st}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       {/* 3D Stadium Pitch Viewport */}
       <section className="relative h-[62vh] min-h-[480px] max-h-[720px] w-full">
@@ -213,7 +306,7 @@ export function ArenaPage() {
             Entities Mounted
           </p>
           <p className="fv-telemetry mt-1 text-xs font-medium text-zinc-100">
-            22 PLAYERS (HOME 4-3-3 vs AWAY 4-2-3-1)
+            22 PLAYERS (FSM IDLE / GK_READY)
           </p>
         </div>
       </section>
