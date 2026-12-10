@@ -37,8 +37,9 @@ def _build_tackle_metrics(
     from_behind: bool,
     is_dogso: bool,
     sanction: str,
+    freeze_tick: int | None = None,
 ) -> dict[str, float | int | str | bool]:
-    return {
+    metrics: dict[str, float | int | str | bool] = {
         "contact_x": round(contact_x, 3),
         "contact_z": round(contact_z, 3),
         "in_penalty_area": in_box,
@@ -48,6 +49,9 @@ def _build_tackle_metrics(
         "is_dogso": is_dogso,
         "sanction": sanction,
     }
+    if freeze_tick is not None:
+        metrics["freeze_tick"] = int(freeze_tick)
+    return metrics
 
 
 def _build_handball_metrics(
@@ -57,16 +61,21 @@ def _build_handball_metrics(
     arm_extension_deg: float,
     unnatural_silhouette: bool,
     immediate_goal_by_attacker: bool,
+    sanction: str = "NONE",
+    freeze_tick: int | None = None,
 ) -> dict[str, float | int | str | bool]:
-    return {
+    metrics: dict[str, float | int | str | bool] = {
         "contact_x": round(contact_x, 3),
         "contact_z": round(contact_z, 3),
         "in_penalty_area": in_box,
         "arm_extension_deg": round(arm_extension_deg, 1),
         "unnatural_silhouette": unnatural_silhouette,
         "immediate_goal_by_attacker": immediate_goal_by_attacker,
-        "sanction": "NONE",
+        "sanction": sanction,
     }
+    if freeze_tick is not None:
+        metrics["freeze_tick"] = int(freeze_tick)
+    return metrics
 
 
 def is_in_penalty_area(
@@ -134,6 +143,7 @@ def evaluate_offside(
     metrics: dict[str, float | int | str | bool] = {
         "freeze_tick": int(pass_tick),
         "offside_line_x": round(offside_line_x, 3),
+        "defender_line_x": round(second_last_def_x, 3),
         "second_last_defender_x": round(second_last_def_x, 3),
         "attacker_x": round(attacker_x, 3),
         "ball_x": round(ball_x, 3),
@@ -211,6 +221,7 @@ def evaluate_tackle_foul(
     is_dogso: bool = False,
     verdict_id: str | None = None,
     offending_player_id: str | None = None,
+    freeze_tick: int | None = None,
 ) -> RuleVerdict:
     """Deterministically evaluate IFAB Law 12/13/14 tackle challenges and sanctions."""
     _require_finite(contact_x, contact_z, impact_speed)
@@ -251,6 +262,7 @@ def evaluate_tackle_foul(
                 from_behind,
                 is_dogso,
                 "NONE",
+                freeze_tick=freeze_tick,
             ),
         )
 
@@ -299,6 +311,7 @@ def evaluate_tackle_foul(
             from_behind,
             is_dogso,
             sanction,
+            freeze_tick=freeze_tick,
         ),
     )
 
@@ -312,6 +325,8 @@ def evaluate_handball(
     immediate_goal_by_attacker: bool = False,
     verdict_id: str | None = None,
     offending_player_id: str | None = None,
+    stops_promising_attack: bool = False,
+    freeze_tick: int | None = None,
 ) -> RuleVerdict:
     """Deterministically evaluate IFAB Law 12/13/14 handball offences."""
     _require_finite(contact_x, contact_z, arm_extension_deg)
@@ -345,6 +360,8 @@ def evaluate_handball(
                 arm_extension_deg,
                 unnatural_silhouette,
                 True,
+                sanction="NONE",
+                freeze_tick=freeze_tick,
             ),
         )
 
@@ -370,9 +387,12 @@ def evaluate_handball(
                 arm_extension_deg,
                 False,
                 False,
+                sanction="NONE",
+                freeze_tick=freeze_tick,
             ),
         )
 
+    sanction = "YELLOW_CARD" if stops_promising_attack else "NONE"
     outcome = "PENALTY_KICK" if in_box else "DIRECT_FREE_KICK"
     cited_laws = ["LAW_12", "LAW_14"] if in_box else ["LAW_12", "LAW_13"]
 
@@ -388,7 +408,7 @@ def evaluate_handball(
             f"Handball offence (unnatural silhouette, {arm_extension_deg:.1f} deg extension) "
             f"at ({contact_x:.2f}m, {contact_z:.2f}m) "
             f"{'inside' if in_box else 'outside'} defending penalty area: "
-            f"{outcome} awarded to {att_side.value}."
+            f"{outcome} awarded to {att_side.value} (sanction: {sanction})."
         ),
         cited_laws=cited_laws,
         key_metrics=_build_handball_metrics(
@@ -398,5 +418,7 @@ def evaluate_handball(
             arm_extension_deg,
             unnatural_silhouette,
             False,
+            sanction=sanction,
+            freeze_tick=freeze_tick,
         ),
     )

@@ -35,6 +35,7 @@ class AnimationState(str, Enum):
     PASS = "PASS"
     SHOOT = "SHOOT"
     TACKLE = "TACKLE"
+    STUMBLE = "STUMBLE"
     DRIBBLE = "DRIBBLE"
     HEADER = "HEADER"
     SAVE = "SAVE"
@@ -160,6 +161,7 @@ class MatchEvent(_StrictUMDCModel):
     secondary_player_id: str | None = Field(default=None, min_length=1)
     position: PitchPosition | None = None
     xg: float | None = Field(default=None, ge=0.0, le=1.0)
+    is_key_incident: bool = False
     verdict: RuleVerdict | None = None
     description: str = Field(..., min_length=1)
     data_source: DataSourceType

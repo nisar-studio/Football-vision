@@ -20,6 +20,7 @@ from app.engine.physics import (
     PITCH_HALF_LENGTH,
     PITCH_HALF_WIDTH,
 )
+from app.rules.rule_engine import evaluate_offside, evaluate_tackle_foul
 from app.schemas.match_contract import (
     AnimationState,
     BallFrame,
@@ -31,6 +32,7 @@ from app.schemas.match_contract import (
     MatchTickFrame,
     PitchPosition,
     PlayerFrame,
+    RuleVerdict,
     TeamSide,
     Vector3,
 )
@@ -125,6 +127,9 @@ class DeterministicMatchSimulator:
         self.goal_celebration_ticks: int = 0
         self.pending_kickoff_team: TeamSide = TeamSide.HOME
         self.event_counter: int = 0
+        self._pending_pass_offside: tuple[str, RuleVerdict] | None = None
+        self._last_restart_type: str = "KICKOFF"
+        self._tick_verdicts: list[RuleVerdict] = []
 
         self._init_players()
 
@@ -176,6 +181,9 @@ class DeterministicMatchSimulator:
             next(p for p in self.players if p.team == kickoff_team and p.template.line == "ATT"),
         )
         striker.x = -0.5 if kickoff_team == TeamSide.HOME else 0.5
+        self._pending_pass_offside = None
+        self._last_restart_type = "KICKOFF"
+        self._tick_verdicts.clear()
         striker.z = 0.0
         self.ball_carrier_id = striker.player_id
         self.last_touch_player_id = striker.player_id
@@ -193,6 +201,8 @@ class DeterministicMatchSimulator:
         primary_player_id: str | None = None,
         secondary_player_id: str | None = None,
         xg: float | None = None,
+        is_key_incident: bool = False,
+        verdict: RuleVerdict | None = None,
     ) -> None:
         self.event_counter += 1
         bx = _clamp(self.physics.state.x, -64.5, 64.5)
@@ -211,11 +221,15 @@ class DeterministicMatchSimulator:
             secondary_player_id=secondary_player_id,
             position=PitchPosition(x=bx, y=by, z=bz),
             xg=xg,
+            is_key_incident=is_key_incident,
+            verdict=verdict,
             description=description,
             data_source=DataSourceType.SIMULATED,
         )
         tick_events.append(evt)
         all_events.append(evt)
+        if verdict is not None:
+            self._tick_verdicts.append(verdict)
 
     def _select_pressers(self, team: TeamSide) -> set[str]:
         """Select up to 1 primary presser (+ optional cover) to prevent bunching."""
@@ -350,6 +364,8 @@ class DeterministicMatchSimulator:
             self.last_touch_player_id = carrier.player_id
             self.last_touch_team = carrier.team
 
+            self._pending_pass_offside = None
+            self._last_restart_type = "OPEN_PLAY"
             xg = self._compute_xg(carrier.x, carrier.z, attack_dir)
             self._emit_event(
                 tick_events,
@@ -438,6 +454,23 @@ class DeterministicMatchSimulator:
             carrier.has_ball = False
             carrier.kick_cooldown_ticks = 4
             carrier.action_anim = AnimationState.PASS
+            offside_verdict = evaluate_offside(
+                attacking_dir=int(attack_dir),
+                pass_tick=tick,
+                ball_x=carrier.x,
+                attacker_x=best_target.x,
+                defender_xs=[o.x for o in self.players if o.team == defending_team],
+                restart_type=self._last_restart_type,
+                active_play=True,
+                verdict_id=f"{self.match_id}-vrd-off-{tick}",
+                offending_player_id=best_target.player_id,
+            )
+            self._last_restart_type = "OPEN_PLAY"
+            self._pending_pass_offside = (
+                (best_target.player_id, offside_verdict)
+                if offside_verdict.is_infringement
+                else None
+            )
             carrier.action_ticks_remaining = 3
             carrier.yaw = math.atan2(vx, vz)
             self.ball_carrier_id = None
@@ -634,6 +667,143 @@ class DeterministicMatchSimulator:
             else:
                 p.stamina = min(1.0, p.stamina + 0.0001)
 
+    def _check_tackle_attempt_is_clean(
+        self,
+        carrier: SimPlayer,
+        opp: SimPlayer,
+        tick: int,
+        tick_events: list[MatchEvent],
+        all_events: list[MatchEvent],
+    ) -> bool:
+        """Evaluate defender tackle attempt via RuleEngine; returns True only on legal tackle."""
+        if self.rng.random() >= 0.32:
+            return False
+
+        impact_speed = math.hypot(opp.vx - carrier.vx, opp.vz - carrier.vz)
+        from_behind = (
+            (carrier.x - opp.x) * math.sin(carrier.yaw)
+            + (carrier.z - opp.z) * math.cos(carrier.yaw)
+        ) > 0.2
+        ball_first = self.rng.random() < 0.80
+
+        verdict = evaluate_tackle_foul(
+            contact_x=carrier.x,
+            contact_z=carrier.z,
+            defending_side=opp.team,
+            ball_contact_first=ball_first,
+            impact_speed=impact_speed,
+            from_behind=from_behind,
+            is_dogso=False,
+            verdict_id=f"{self.match_id}-vrd-tkl-{tick}",
+            offending_player_id=opp.player_id,
+            freeze_tick=tick,
+        )
+        if not verdict.is_infringement:
+            self._pending_pass_offside = None
+            self._last_restart_type = "OPEN_PLAY"
+            return True
+
+        opp.action_anim = AnimationState.TACKLE
+        opp.action_ticks_remaining = 4
+        opp.kick_cooldown_ticks = 8
+        carrier.action_anim = AnimationState.STUMBLE
+        carrier.action_ticks_remaining = 5
+        self.carrier_hold_ticks = 0
+        self._pending_pass_offside = None
+
+        is_pen = verdict.outcome == "PENALTY_KICK"
+        self._last_restart_type = "PENALTY" if is_pen else "FREE_KICK"
+        if is_pen:
+            spot_x = 41.5 if carrier.team == TeamSide.HOME else -41.5
+            carrier.x = spot_x
+            carrier.z = 0.0
+            carrier.vx = 0.0
+            carrier.vz = 0.0
+            self.physics.reset(position=(spot_x, BALL_RADIUS, 0.0))
+
+        sanction = str(verdict.key_metrics.get("sanction", "NONE"))
+        self._emit_event(
+            tick_events,
+            all_events,
+            tick,
+            MatchEventType.PENALTY if is_pen else MatchEventType.FOUL,
+            carrier.team,
+            verdict.explanation,
+            primary_player_id=carrier.player_id,
+            secondary_player_id=opp.player_id,
+            is_key_incident=is_pen or sanction in ("YELLOW_CARD", "RED_CARD"),
+            verdict=verdict,
+        )
+        if sanction == "YELLOW_CARD":
+            self._emit_event(
+                tick_events,
+                all_events,
+                tick,
+                MatchEventType.YELLOW_CARD,
+                opp.team,
+                f"Yellow card shown to {opp.full_name}.",
+                primary_player_id=opp.player_id,
+            )
+        elif sanction == "RED_CARD":
+            self._emit_event(
+                tick_events,
+                all_events,
+                tick,
+                MatchEventType.RED_CARD,
+                opp.team,
+                f"Red card shown to {opp.full_name}.",
+                primary_player_id=opp.player_id,
+            )
+        return False
+
+    def _apply_offside_trap_check(
+        self,
+        catcher: SimPlayer | None,
+        tick: int,
+        tick_events: list[MatchEvent],
+        all_events: list[MatchEvent],
+    ) -> SimPlayer | None:
+        """Enforce pending Law 11 offside verdict when the targeted attacker touches the ball."""
+        if catcher is None:
+            return None
+        if self._pending_pass_offside is None:
+            return catcher
+
+        offside_pid, offside_verdict = self._pending_pass_offside
+        self._pending_pass_offside = None
+        if catcher.player_id != offside_pid:
+            return catcher
+
+        defending_team = TeamSide.AWAY if catcher.team == TeamSide.HOME else TeamSide.HOME
+        nearest_def = min(
+            (p for p in self.players if p.team == defending_team),
+            key=lambda p: math.hypot(p.x - catcher.x, p.z - catcher.z),
+        )
+        catcher.has_ball = False
+        catcher.kick_cooldown_ticks = 6
+        self.ball_carrier_id = nearest_def.player_id
+        self.possession_team = defending_team
+        self.carrier_hold_ticks = 0
+        self.last_touch_player_id = nearest_def.player_id
+        self.last_touch_team = defending_team
+        self._last_restart_type = "FREE_KICK"
+        nearest_def.has_ball = True
+        self.physics.reset(position=(nearest_def.x, BALL_RADIUS, nearest_def.z))
+
+        self._emit_event(
+            tick_events,
+            all_events,
+            tick,
+            MatchEventType.OFFSIDE,
+            catcher.team,
+            offside_verdict.explanation,
+            primary_player_id=catcher.player_id,
+            secondary_player_id=nearest_def.player_id,
+            is_key_incident=True,
+            verdict=offside_verdict,
+        )
+        return None
+
     def _resolve_ball_interactions(
         self,
         tick: int,
@@ -662,7 +832,7 @@ class DeterministicMatchSimulator:
                     continue
                 dist = math.hypot(opp.x - carrier.x, opp.z - carrier.z)
                 if dist < 1.05:
-                    if self.rng.random() < 0.32:
+                    if self._check_tackle_attempt_is_clean(carrier, opp, tick, tick_events, all_events):
                         carrier.has_ball = False
                         carrier.kick_cooldown_ticks = 6
                         opp.action_anim = AnimationState.TACKLE
@@ -710,6 +880,7 @@ class DeterministicMatchSimulator:
                         best_dist = d
                         best_catcher = p
 
+                best_catcher = self._apply_offside_trap_check(best_catcher, tick, tick_events, all_events)
                 if best_catcher is not None:
                     prev_team = self.last_touch_team
                     is_fast_shot = bs.speed > 12.0 and best_catcher.role == "GK" and prev_team != best_catcher.team
@@ -804,6 +975,8 @@ class DeterministicMatchSimulator:
         if boundary == BoundaryStatus.OUT_TOUCHLINE:
             rz = (PITCH_HALF_WIDTH - 0.5) if bs.z > 0 else -(PITCH_HALF_WIDTH - 0.5)
             rx = _clamp(bs.x, -50.5, 50.5)
+            self._pending_pass_offside = None
+            self._last_restart_type = "THROW_IN"
             taker = min(
                 (p for p in self.players if p.team == restarting_team and p.role != "GK"),
                 key=lambda p: math.hypot(p.x - rx, p.z - rz),
@@ -839,6 +1012,8 @@ class DeterministicMatchSimulator:
                     p for p in self.players if p.team == defending_end_team and p.role == "GK"
                 )
                 gx = 47.0 if crossed_right_end else -47.0
+                self._pending_pass_offside = None
+                self._last_restart_type = "GOAL_KICK"
                 gz = 4.0 if bs.z >= 0 else -4.0
                 gk.x = gx
                 gk.z = gz
@@ -866,6 +1041,8 @@ class DeterministicMatchSimulator:
                     TeamSide.HOME if defending_end_team == TeamSide.AWAY else TeamSide.AWAY
                 )
                 cx = 51.8 if crossed_right_end else -51.8
+                self._pending_pass_offside = None
+                self._last_restart_type = "CORNER_KICK"
                 cz = 33.2 if bs.z >= 0 else -33.2
                 taker = min(
                     (p for p in self.players if p.team == attacking_team and p.role != "GK"),
@@ -934,7 +1111,7 @@ class DeterministicMatchSimulator:
             ball=ball_frame,
             players=player_frames,
             events=tick_events,
-            verdicts=[],
+            verdicts=list(self._tick_verdicts),
             data_source=DataSourceType.SIMULATED,
         )
 
@@ -949,6 +1126,7 @@ class DeterministicMatchSimulator:
 
         for tick in range(total_ticks):
             tick_events: list[MatchEvent] = []
+            self._tick_verdicts.clear()
 
             if tick == 0:
                 self._emit_event(
