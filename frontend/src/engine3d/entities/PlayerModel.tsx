@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
+import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { TeamSide } from "../../types/matchContract";
 import type { PlayerJointRig } from "./animationFSM";
@@ -10,7 +11,6 @@ interface KitPalette {
   jersey: string;
   trim: string;
   ring: string;
-  badgeText: string;
 }
 
 const KIT_PALETTES: Record<KitType, KitPalette> = {
@@ -18,25 +18,21 @@ const KIT_PALETTES: Record<KitType, KitPalette> = {
     jersey: "#00A3FF",
     trim: "#0B1D36",
     ring: "#00A3FF",
-    badgeText: "#FFFFFF",
   },
   awayOutfield: {
     jersey: "#F4F4F5",
     trim: "#18181B",
     ring: "#F4F4F5",
-    badgeText: "#FFFFFF",
   },
   homeGk: {
     jersey: "#F59E0B",
     trim: "#1C1917",
     ring: "#F59E0B",
-    badgeText: "#FFFFFF",
   },
   awayGk: {
     jersey: "#22C55E",
     trim: "#052E16",
     ring: "#22C55E",
-    badgeText: "#FFFFFF",
   },
 };
 
@@ -148,6 +144,9 @@ function createJerseyBadgeTexture(
 export interface SharedPlayerAssets {
   materials: Record<KitType, THREE.MeshStandardMaterial>;
   ringMaterials: Record<KitType, THREE.MeshBasicMaterial>;
+  selectedRingMaterial: THREE.MeshBasicMaterial;
+  hoveredRingMaterial: THREE.MeshBasicMaterial;
+  hitProxyMaterial: THREE.MeshBasicMaterial;
   geometries: {
     head: THREE.BufferGeometry;
     torso: THREE.BufferGeometry;
@@ -158,12 +157,14 @@ export interface SharedPlayerAssets {
     shin: THREE.BufferGeometry;
     boot: THREE.BufferGeometry;
     ring: THREE.BufferGeometry;
+    selectionHalo: THREE.BufferGeometry;
+    hitProxy: THREE.BufferGeometry;
   };
   dispose: () => void;
 }
 
 export function createSharedPlayerAssets(): SharedPlayerAssets {
-  // ONLY 4 shared Three.js materials across all 22 players
+  // ONLY 4 shared kit Three.js materials across all 22 players
   const textures: THREE.CanvasTexture[] = [];
   const makeKitMaterial = (kit: KitType): THREE.MeshStandardMaterial => {
     const tex = createKitAtlasTexture(KIT_PALETTES[kit]);
@@ -208,6 +209,27 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
       depthWrite: false,
     }),
   };
+
+  const selectedRingMaterial = new THREE.MeshBasicMaterial({
+    color: "#00A3FF",
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
+
+  const hoveredRingMaterial = new THREE.MeshBasicMaterial({
+    color: "#00A3FF",
+    transparent: true,
+    opacity: 0.6,
+    depthWrite: false,
+  });
+
+  const hitProxyMaterial = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    colorWrite: false,
+  });
 
   const head = remapUVQuadrant(
     new THREE.SphereGeometry(0.135, 16, 14),
@@ -277,6 +299,8 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
   );
 
   const ring = new THREE.RingGeometry(0.42, 0.52, 28);
+  const selectionHalo = new THREE.RingGeometry(0.58, 0.72, 32);
+  const hitProxy = new THREE.CylinderGeometry(0.52, 0.52, 1.95, 8);
 
   const geometries = {
     head,
@@ -288,16 +312,24 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
     shin,
     boot,
     ring,
+    selectionHalo,
+    hitProxy,
   };
 
   return {
     materials,
     ringMaterials,
+    selectedRingMaterial,
+    hoveredRingMaterial,
+    hitProxyMaterial,
     geometries,
     dispose: () => {
       textures.forEach((t) => t.dispose());
       Object.values(materials).forEach((m) => m.dispose());
       Object.values(ringMaterials).forEach((m) => m.dispose());
+      selectedRingMaterial.dispose();
+      hoveredRingMaterial.dispose();
+      hitProxyMaterial.dispose();
       Object.values(geometries).forEach((g) => g.dispose());
     },
   };
@@ -307,18 +339,27 @@ export interface PlayerModelProps {
   player: FormationPlayerSpec;
   assets: SharedPlayerAssets;
   showBadge: boolean;
+  isSelected: boolean;
+  isHovered: boolean;
+  onSelect: (playerId: string) => void;
+  onHoverChange: (playerId: string, hovered: boolean) => void;
   onMountRig?: (
     player: FormationPlayerSpec,
     rig: PlayerJointRig,
-    glbMount: THREE.Group
+    glbMount: THREE.Group,
+    haloMesh: THREE.Mesh
   ) => void;
   onUnmountRig?: (playerId: string) => void;
 }
 
-export function PlayerModel({
+export const PlayerModel = memo(function PlayerModel({
   player,
   assets,
   showBadge,
+  isSelected,
+  isHovered,
+  onSelect,
+  onHoverChange,
   onMountRig,
   onUnmountRig,
 }: PlayerModelProps) {
@@ -335,15 +376,24 @@ export function PlayerModel({
   const leftKneeRef = useRef<THREE.Group | null>(null);
   const rightKneeRef = useRef<THREE.Group | null>(null);
   const glbMountRef = useRef<THREE.Group | null>(null);
+  const haloMeshRef = useRef<THREE.Mesh | null>(null);
 
   const kit = resolveKitType(player);
   const kitMaterial = assets.materials[kit];
-  const ringMaterial = assets.ringMaterials[kit];
+  const baseRingMaterial = isSelected
+    ? assets.selectedRingMaterial
+    : isHovered
+      ? assets.hoveredRingMaterial
+      : assets.ringMaterials[kit];
   const { geometries } = assets;
 
   const badgeTexture = useMemo(
-    () => createJerseyBadgeTexture(player.jerseyNumber, KIT_PALETTES[kit].ring),
-    [player.jerseyNumber, kit]
+    () =>
+      createJerseyBadgeTexture(
+        player.jerseyNumber,
+        isSelected ? "#00A3FF" : KIT_PALETTES[kit].ring
+      ),
+    [player.jerseyNumber, kit, isSelected]
   );
 
   useEffect(() => {
@@ -366,7 +416,8 @@ export function PlayerModel({
       !rightHipRef.current ||
       !leftKneeRef.current ||
       !rightKneeRef.current ||
-      !glbMountRef.current
+      !glbMountRef.current ||
+      !haloMeshRef.current
     ) {
       return;
     }
@@ -387,13 +438,30 @@ export function PlayerModel({
         leftKnee: leftKneeRef.current,
         rightKnee: rightKneeRef.current,
       },
-      glbMountRef.current
+      glbMountRef.current,
+      haloMeshRef.current
     );
 
     return () => {
       onUnmountRig?.(player.id);
     };
   }, [player, onMountRig, onUnmountRig]);
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (e.delta > 5) return;
+    e.stopPropagation();
+    onSelect(player.id);
+  };
+
+  const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    onHoverChange(player.id, true);
+  };
+
+  const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    onHoverChange(player.id, false);
+  };
 
   return (
     <group
@@ -407,14 +475,36 @@ export function PlayerModel({
         position={[0, 0.022, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
         geometry={geometries.ring}
-        material={ringMaterial}
+        material={baseRingMaterial}
       />
 
-      {/* Optional GLB Skeletal rig slot (populated automatically if player_rig.glb exists) */}
-      <group ref={glbMountRef} visible={false} />
+      {/* Electric blue outer pulse halo when selected */}
+      <mesh
+        ref={haloMeshRef}
+        visible={isSelected}
+        position={[0, 0.025, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        geometry={geometries.selectionHalo}
+        material={assets.selectedRingMaterial}
+      />
 
-      {/* Procedural articulated body hierarchy */}
-      <group ref={bodyPivotRef}>
+      <group
+        onClick={handleClick}
+        onPointerOver={handlePointerOver}
+        onPointerOut={handlePointerOut}
+      >
+        {/* Lightweight raycast hit proxy for effortless selection from elevated angles */}
+        <mesh
+          position={[0, 0.98, 0]}
+          geometry={geometries.hitProxy}
+          material={assets.hitProxyMaterial}
+        />
+
+        {/* Optional GLB Skeletal rig slot */}
+        <group ref={glbMountRef} visible={false} />
+
+        {/* Procedural articulated body hierarchy */}
+        <group ref={bodyPivotRef}>
         {/* Pelvis / Hips */}
         <mesh
           position={[0, 0.91, 0]}
@@ -445,7 +535,7 @@ export function PlayerModel({
             />
           </group>
 
-          {/* Left Arm (shoulder y = 1.38 -> elbow) */}
+          {/* Left Arm */}
           <group
             ref={leftShoulderRef}
             position={[0.25, 0.42, 0]}
@@ -471,7 +561,7 @@ export function PlayerModel({
             </group>
           </group>
 
-          {/* Right Arm (shoulder y = 1.38 -> elbow) */}
+          {/* Right Arm */}
           <group
             ref={rightShoulderRef}
             position={[-0.25, 0.42, 0]}
@@ -498,7 +588,7 @@ export function PlayerModel({
           </group>
         </group>
 
-        {/* Left Leg (hip y=0.86 -> knee y=0.48 -> ankle y=0.10 -> boot y=[0.00, 0.10]) */}
+        {/* Left Leg */}
         <group ref={leftHipRef} position={[0.105, 0.86, 0]}>
           <mesh
             position={[0, -0.19, 0]}
@@ -525,7 +615,7 @@ export function PlayerModel({
           </group>
         </group>
 
-        {/* Right Leg (hip y=0.86 -> knee y=0.48 -> ankle y=0.10 -> boot y=[0.00, 0.10]) */}
+        {/* Right Leg */}
         <group ref={rightHipRef} position={[-0.105, 0.86, 0]}>
           <mesh
             position={[0, -0.19, 0]}
@@ -563,6 +653,7 @@ export function PlayerModel({
           />
         </sprite>
       ) : null}
+      </group>
     </group>
   );
-}
+});

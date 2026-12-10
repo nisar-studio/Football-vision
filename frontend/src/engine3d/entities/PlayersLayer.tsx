@@ -9,6 +9,7 @@ import {
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { usePlaybackStore } from "../../store/usePlaybackStore";
+import { useUIStore } from "../../store/useUIStore";
 import {
   FSMAnimationState,
   PlayerAnimationController,
@@ -24,6 +25,7 @@ import { createSharedPlayerAssets, PlayerModel } from "./PlayerModel";
 export interface PlayersLayerHandle {
   getPlayerGroup: (playerId: string) => THREE.Group | undefined;
   getAllPlayerGroups: () => ReadonlyMap<string, THREE.Group>;
+  getPlayerAnimationState: (playerId: string) => FSMAnimationState | undefined;
   setPlayerAnimation: (
     playerId: string,
     state: FSMAnimationState,
@@ -38,6 +40,7 @@ export interface PlayersLayerProps {
 export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
   function PlayersLayer({ showJerseyBadges = true }, ref) {
     const playerGroupsRef = useRef<Map<string, THREE.Group>>(new Map());
+    const haloMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
     const glbSlotsRef = useRef<
       Map<string, { bodyPivot: THREE.Group; glbMount: THREE.Group }>
     >(new Map());
@@ -47,6 +50,11 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     const animTestMode = usePlaybackStore((state) => state.animTestMode);
     const testPlayerId = usePlaybackStore((state) => state.testPlayerId);
     const testAnimState = usePlaybackStore((state) => state.testAnimState);
+
+    const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
+    const hoveredPlayerId = useUIStore((state) => state.hoveredPlayerId);
+    const selectPlayer = useUIStore((state) => state.selectPlayer);
+    const setHoveredPlayerId = useUIStore((state) => state.setHoveredPlayerId);
 
     useEffect(() => {
       let cancelled = false;
@@ -64,14 +72,14 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
 
       return () => {
         cancelled = true;
+        document.body.style.cursor = "auto";
         animController.dispose();
         sharedAssets.dispose();
       };
     }, [animController, sharedAssets]);
 
-    // Sync Animation Test Mode overrides cleanly without per-frame allocations
     useEffect(() => {
-      STARTING_TWENTY_TWO.forEach((p, idx) => {
+      STARTING_TWENTY_TWO.forEach((p) => {
         const defaultState =
           p.positionCode === "GK"
             ? FSMAnimationState.GK_READY
@@ -89,16 +97,24 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
                   : 0;
           animController.setPlayerState(p.id, testAnimState, speed);
         } else {
-          // Slight phase stagger comes from registration; keep baseline stance alive
-          void idx;
           animController.setPlayerState(p.id, defaultState, 0);
         }
       });
     }, [animTestMode, testPlayerId, testAnimState, animController]);
 
-    // Single centralized 60Hz animation update loop for all 22 players
+    // Centralized 60Hz animation & selection halo pulse loop
     useFrame((state, delta) => {
-      animController.update(delta, state.clock.elapsedTime);
+      const elapsed = state.clock.elapsedTime;
+      animController.update(delta, elapsed);
+
+      const selId = useUIStore.getState().selectedPlayerId;
+      if (selId) {
+        const halo = haloMeshesRef.current.get(selId);
+        if (halo) {
+          const pulse = 1 + 0.08 * Math.sin(elapsed * 5.0);
+          halo.scale.set(pulse, pulse, 1);
+        }
+      }
     });
 
     useImperativeHandle(
@@ -107,6 +123,8 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
         getPlayerGroup: (playerId: string) =>
           playerGroupsRef.current.get(playerId),
         getAllPlayerGroups: () => playerGroupsRef.current,
+        getPlayerAnimationState: (playerId: string) =>
+          animController.getPlayerState(playerId),
         setPlayerAnimation: (playerId, state, speed = 0) => {
           animController.setPlayerState(playerId, state, speed);
         },
@@ -114,13 +132,35 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
       [animController]
     );
 
+    const handleSelectPlayer = useCallback(
+      (playerId: string) => {
+        selectPlayer(playerId);
+      },
+      [selectPlayer]
+    );
+
+    const handleHoverChange = useCallback(
+      (playerId: string, hovered: boolean) => {
+        if (hovered) {
+          setHoveredPlayerId(playerId);
+          document.body.style.cursor = "pointer";
+        } else if (useUIStore.getState().hoveredPlayerId === playerId) {
+          setHoveredPlayerId(null);
+          document.body.style.cursor = "auto";
+        }
+      },
+      [setHoveredPlayerId]
+    );
+
     const handleMountRig = useCallback(
       (
         player: FormationPlayerSpec,
         rig: PlayerJointRig,
-        glbMount: THREE.Group
+        glbMount: THREE.Group,
+        haloMesh: THREE.Mesh
       ) => {
         playerGroupsRef.current.set(player.id, rig.root);
+        haloMeshesRef.current.set(player.id, haloMesh);
         glbSlotsRef.current.set(player.id, {
           bodyPivot: rig.bodyPivot,
           glbMount,
@@ -141,6 +181,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     const handleUnmountRig = useCallback(
       (playerId: string) => {
         playerGroupsRef.current.delete(playerId);
+        haloMeshesRef.current.delete(playerId);
         glbSlotsRef.current.delete(playerId);
         animController.unregisterPlayer(playerId);
       },
@@ -155,6 +196,10 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
             player={player}
             assets={sharedAssets}
             showBadge={showJerseyBadges}
+            isSelected={selectedPlayerId === player.id}
+            isHovered={hoveredPlayerId === player.id}
+            onSelect={handleSelectPlayer}
+            onHoverChange={handleHoverChange}
             onMountRig={handleMountRig}
             onUnmountRig={handleUnmountRig}
           />

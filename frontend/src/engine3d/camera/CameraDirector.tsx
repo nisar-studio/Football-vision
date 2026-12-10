@@ -1,19 +1,25 @@
-import { useEffect, useRef } from "react";
-import { useThree } from "@react-three/fiber";
+import { type RefObject, useEffect, useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import gsap from "gsap";
+import * as THREE from "three";
 import {
   CameraPreset,
   usePlaybackStore,
 } from "../../store/usePlaybackStore";
+import { useUIStore } from "../../store/useUIStore";
+import type { PlayersLayerHandle } from "../entities/PlayersLayer";
 
 interface CameraPose {
   position: [number, number, number];
   target: [number, number, number];
 }
 
-export const CAMERA_POSES: Record<CameraPreset, CameraPose> = {
+export const CAMERA_POSES: Record<
+  Exclude<CameraPreset, "PLAYER_FOLLOW">,
+  CameraPose
+> = {
   [CameraPreset.INTRO]: {
     position: [-42, 62, 70],
     target: [-6, 0, 0],
@@ -36,11 +42,32 @@ export const CAMERA_POSES: Record<CameraPreset, CameraPose> = {
   },
 };
 
-export function CameraDirector() {
+function computeFollowPose(playerPos: THREE.Vector3): CameraPose {
+  const dx = playerPos.x < 0 ? 7.5 : -7.5;
+  const dy = 5.4;
+  const dz = playerPos.z > 20 ? -11.5 : 11.5;
+  return {
+    position: [playerPos.x + dx, dy, playerPos.z + dz],
+    target: [playerPos.x, 1.15, playerPos.z],
+  };
+}
+
+// Pre-allocated scratch vectors for zero-GC PLAYER_FOLLOW delta tracking
+const SCRATCH_PLAYER_POS = new THREE.Vector3();
+const SCRATCH_FOLLOW_DELTA = new THREE.Vector3();
+
+export interface CameraDirectorProps {
+  playersLayerRef?: RefObject<PlayersLayerHandle | null>;
+}
+
+export function CameraDirector({ playersLayerRef }: CameraDirectorProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const posTweenRef = useRef<gsap.core.Tween | null>(null);
   const targetTweenRef = useRef<gsap.core.Tween | null>(null);
   const hasPlayedIntroRef = useRef(false);
+  const isTweeningRef = useRef(false);
+  const lastTrackedPosRef = useRef(new THREE.Vector3());
+  const hasTrackedPosRef = useRef(false);
 
   const { camera } = useThree();
   const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
@@ -48,6 +75,7 @@ export function CameraDirector() {
   const setActivePresetLabel = usePlaybackStore(
     (state) => state.setActivePresetLabel
   );
+  const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
   const lastHandledTriggerRef = useRef(presetTrigger);
 
   const killActiveTweens = () => {
@@ -55,6 +83,7 @@ export function CameraDirector() {
     targetTweenRef.current?.kill();
     posTweenRef.current = null;
     targetTweenRef.current = null;
+    isTweeningRef.current = false;
     if (controlsRef.current) {
       controlsRef.current.enableDamping = true;
     }
@@ -70,7 +99,7 @@ export function CameraDirector() {
     if (!controls) return;
 
     killActiveTweens();
-    // Disable damping during tweening so OrbitControls.update() does not inject residual inertia
+    isTweeningRef.current = true;
     controls.enableDamping = false;
 
     posTweenRef.current = gsap.to(camera.position, {
@@ -81,6 +110,7 @@ export function CameraDirector() {
       ease,
       onUpdate: () => controls.update(),
       onComplete: () => {
+        isTweeningRef.current = false;
         controls.enableDamping = true;
         controls.update();
         onComplete?.();
@@ -129,11 +159,12 @@ export function CameraDirector() {
       targetTweenRef.current?.kill();
       posTweenRef.current = null;
       targetTweenRef.current = null;
+      isTweeningRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera]);
 
-  // Smooth transition whenever the user explicitly selects a camera preset
+  // Smooth transition whenever the user selects a camera preset or toggles PLAYER_FOLLOW
   useEffect(() => {
     if (
       !hasPlayedIntroRef.current ||
@@ -142,10 +173,78 @@ export function CameraDirector() {
       return;
     }
     lastHandledTriggerRef.current = presetTrigger;
+
+    if (cameraPreset === CameraPreset.PLAYER_FOLLOW) {
+      if (!selectedPlayerId) {
+        setActivePresetLabel(CameraPreset.BROADCAST);
+        return;
+      }
+      const group = playersLayerRef?.current?.getPlayerGroup(selectedPlayerId);
+      if (group) {
+        lastTrackedPosRef.current.copy(group.position);
+        hasTrackedPosRef.current = true;
+        animateToPose(computeFollowPose(group.position), 0.85, "power3.out");
+      }
+      return;
+    }
+
+    hasTrackedPosRef.current = false;
     const targetPose = CAMERA_POSES[cameraPreset];
     animateToPose(targetPose, 1.05, "power3.out");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presetTrigger]);
+
+  // Follow newly selected player if already locked in PLAYER_FOLLOW, or unlock if deselected
+  useEffect(() => {
+    if (cameraPreset !== CameraPreset.PLAYER_FOLLOW) {
+      hasTrackedPosRef.current = false;
+      return;
+    }
+    if (!selectedPlayerId) {
+      hasTrackedPosRef.current = false;
+      setActivePresetLabel(CameraPreset.BROADCAST);
+      return;
+    }
+    const group = playersLayerRef?.current?.getPlayerGroup(selectedPlayerId);
+    if (group) {
+      lastTrackedPosRef.current.copy(group.position);
+      hasTrackedPosRef.current = true;
+      animateToPose(computeFollowPose(group.position), 0.85, "power3.out");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPlayerId]);
+
+  // Follow player's world delta while preserving user's manual OrbitControls angle & zoom
+  useFrame(() => {
+    if (
+      cameraPreset !== CameraPreset.PLAYER_FOLLOW ||
+      !selectedPlayerId ||
+      isTweeningRef.current
+    ) {
+      return;
+    }
+    const controls = controlsRef.current;
+    const group = playersLayerRef?.current?.getPlayerGroup(selectedPlayerId);
+    if (!controls || !group) return;
+
+    SCRATCH_PLAYER_POS.copy(group.position);
+    if (!hasTrackedPosRef.current) {
+      lastTrackedPosRef.current.copy(SCRATCH_PLAYER_POS);
+      hasTrackedPosRef.current = true;
+      return;
+    }
+
+    SCRATCH_FOLLOW_DELTA.subVectors(
+      SCRATCH_PLAYER_POS,
+      lastTrackedPosRef.current
+    );
+    if (SCRATCH_FOLLOW_DELTA.lengthSq() > 1e-8) {
+      camera.position.add(SCRATCH_FOLLOW_DELTA);
+      controls.target.add(SCRATCH_FOLLOW_DELTA);
+      lastTrackedPosRef.current.copy(SCRATCH_PLAYER_POS);
+      controls.update();
+    }
+  });
 
   return (
     <OrbitControls
@@ -153,7 +252,7 @@ export function CameraDirector() {
       makeDefault
       enableDamping
       dampingFactor={0.07}
-      minDistance={12}
+      minDistance={6}
       maxDistance={150}
       minPolarAngle={0.04}
       maxPolarAngle={Math.PI / 2 - 0.04}

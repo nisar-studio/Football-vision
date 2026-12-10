@@ -646,6 +646,10 @@ export class PlayerAnimationController {
     return this.glbTemplate !== null;
   }
 
+  getPlayerState(playerId: string): FSMAnimationState | undefined {
+    return this.runtimes.get(playerId)?.state;
+  }
+
   dispose(): void {
     this.runtimes.forEach((rt) => {
       if (rt.mixer) {

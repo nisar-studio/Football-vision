@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, ArrowLeft, Camera, Tag } from "lucide-react";
 import { Link } from "react-router-dom";
-import { ArenaCanvas } from "../engine3d/ArenaCanvas";
+import {
+  ArenaCanvas,
+  type SelectedPlayerTelemetry,
+} from "../engine3d/ArenaCanvas";
 import { FSMAnimationState } from "../engine3d/entities/animationFSM";
 import { STARTING_TWENTY_TWO } from "../engine3d/entities/formationPresets";
+import { PlayerInspectorCard } from "../features/arena/PlayerInspectorCard";
 import {
   CameraPreset,
   GraphicsQuality,
@@ -46,6 +50,14 @@ const TEST_ANIM_STATES: FSMAnimationState[] = [
 export function ArenaPage() {
   const apiStatus = useUIStore((state) => state.apiStatus);
   const apiHealth = useUIStore((state) => state.apiHealth);
+  const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
+  const selectPlayer = useUIStore((state) => state.selectPlayer);
+
+  useEffect(() => {
+    return () => {
+      selectPlayer(null);
+    };
+  }, [selectPlayer]);
 
   const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
   const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
@@ -71,12 +83,15 @@ export function ArenaPage() {
     drawCalls: number | null;
   }>({ fps: null, drawCalls: null });
 
+  const [selectedTelemetry, setSelectedTelemetry] =
+    useState<SelectedPlayerTelemetry | null>(null);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 3 · Milestone 3.2
+            Route: /arena · Phase 3 · Milestone 3.3
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -221,20 +236,27 @@ export function ArenaPage() {
           onTelemetrySample={(fps, drawCalls) =>
             setTelemetry({ fps, drawCalls })
           }
+          onSelectedPlayerTelemetry={setSelectedTelemetry}
         />
 
-        {/* Non-blocking top telemetry pills */}
+        {/* Non-blocking top-left pitch pill */}
         <div className="pointer-events-none absolute left-4 top-4 flex flex-wrap items-center gap-2">
           <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[11px] text-zinc-200">
-            105m × 68m FIFA PITCH · ORIGIN (0,0,0) · Y-UP
+            105m × 68m FIFA PITCH · CLICK PLAYER TO INSPECT
           </span>
         </div>
 
-        <div className="pointer-events-none absolute right-4 top-4 hidden md:block">
-          <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-400">
-            ORBIT: DRAG · ZOOM: SCROLL · PAN: RIGHT-DRAG
-          </span>
-        </div>
+        {/* Hide orbit hint while inspector card occupies top-right */}
+        {!selectedPlayerId ? (
+          <div className="pointer-events-none absolute right-4 top-4 hidden md:block">
+            <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-400">
+              ORBIT: DRAG · ZOOM: SCROLL · PAN: RIGHT-DRAG
+            </span>
+          </div>
+        ) : null}
+
+        {/* Floating Player Inspector Card (top-right when player is selected) */}
+        <PlayerInspectorCard liveTelemetry={selectedTelemetry} />
 
         {/* Minimal floating dark-glass Camera Preset HUD */}
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-3">
@@ -306,7 +328,7 @@ export function ArenaPage() {
             Entities Mounted
           </p>
           <p className="fv-telemetry mt-1 text-xs font-medium text-zinc-100">
-            22 PLAYERS (FSM IDLE / GK_READY)
+            22 PLAYERS (CLICKABLE · FSM READY)
           </p>
         </div>
       </section>

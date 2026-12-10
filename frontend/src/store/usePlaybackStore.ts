@@ -7,6 +7,7 @@ export const CameraPreset = {
   TACTICAL_TOP: "TACTICAL_TOP",
   TOUCHLINE_VAR: "TOUCHLINE_VAR",
   GOAL_END: "GOAL_END",
+  PLAYER_FOLLOW: "PLAYER_FOLLOW",
 } as const;
 
 export type CameraPreset = (typeof CameraPreset)[keyof typeof CameraPreset];
