@@ -1,0 +1,81 @@
+{
+  "version": "2026.1",
+  "governing_body": "IFAB",
+  "title": "IFAB Laws of the Game — Football Vision Curated Reference",
+  "laws": [
+    {
+      "law_id": "LAW_9",
+      "law_number": 9,
+      "title": "The Ball In and Out of Play",
+      "summary": "The ball is out of play only when it has wholly crossed the goal line or touchline on the ground or in the air, or when play has been stopped by the referee.",
+      "key_criteria": [
+        "Whole-ball crossing required: the full circumference (radius 0.11m beyond the 52.5m goal line or 34.0m touchline edge) must completely pass over the line.",
+        "The ball remains in play if any vertical projection overlaps the boundary line, including rebounds off goalposts, crossbars, or corner flagposts."
+      ],
+      "official_source_url": "https://www.theifab.com/laws/latest/the-ball-in-and-out-of-play/"
+    },
+    {
+      "law_id": "LAW_10",
+      "law_number": 10,
+      "title": "Determining the Outcome of a Match",
+      "summary": "A goal is scored when the whole of the ball passes over the goal line, between the goalposts and under the crossbar, provided no offence has been committed by the team scoring the goal.",
+      "key_criteria": [
+        "Ball must completely cross X > 52.5 + 0.11 (Away goal) or X < -(52.5 + 0.11) (Home goal) with |Z| < 3.66m and Y < 2.44m.",
+        "Touch-on-line or partial crossing (e.g., X = 52.55m when ball radius is 0.11m) is NOT a valid goal."
+      ],
+      "official_source_url": "https://www.theifab.com/laws/latest/determining-the-outcome-of-a-match/"
+    },
+    {
+      "law_id": "LAW_11",
+      "law_number": 11,
+      "title": "Offside",
+      "summary": "A player is in an offside position if any playable part of the head, body, or feet is in the opponents' half and nearer to the opponents' goal line than both the ball and the second-last opponent at the moment the ball is played by a teammate.",
+      "key_criteria": [
+        "Assessed strictly at the exact freeze_tick when a teammate touches/plays the ball.",
+        "NO_OFFSIDE if the attacker is in their own half (including exactly on halfway X = 0.0).",
+        "NO_OFFSIDE if the attacker is behind or level with the ball at release.",
+        "NO_OFFSIDE if the attacker is behind or level with the second-last opponent.",
+        "Restart exemptions: NO_OFFSIDE if the ball is received directly from a GOAL_KICK, CORNER_KICK, or THROW_IN.",
+        "Being in an offside position is only penalized if the player becomes involved in active play."
+      ],
+      "official_source_url": "https://www.theifab.com/laws/latest/offside/"
+    },
+    {
+      "law_id": "LAW_12",
+      "law_number": 12,
+      "title": "Fouls and Misconduct",
+      "summary": "Direct and indirect free kicks, cautions (yellow cards), and send-offs (red cards) address careless, reckless, or excessive-force challenges, handball offences, and denying an obvious goal-scoring opportunity (DOGSO).",
+      "key_criteria": [
+        "Careless tackle (fails to win ball cleanly without reckless force): Direct Free Kick (or Penalty Kick inside defending box), no card.",
+        "Reckless challenge or unfair tackle from behind: Direct Free Kick / Penalty Kick plus YELLOW_CARD caution.",
+        "Excessive force endangering opponent safety or from-behind high-speed lunge: Direct Free Kick / Penalty Kick plus RED_CARD.",
+        "DOGSO offence: RED_CARD send-off and corresponding Direct Free Kick or Penalty Kick restart.",
+        "Handball offence occurs when a defender makes their body unnaturally bigger (unnatural silhouette / excessive arm extension) or an attacker scores immediately after hand/arm contact."
+      ],
+      "official_source_url": "https://www.theifab.com/laws/latest/fouls-and-misconduct/"
+    },
+    {
+      "law_id": "LAW_13",
+      "law_number": 13,
+      "title": "Free Kicks",
+      "summary": "Direct and indirect free kicks are awarded to the opposing team for offences committed outside the offending team's penalty area or technical restart infringements such as offside.",
+      "key_criteria": [
+        "Fouls or defending-team handballs committed outside the defending penalty area (|X| < 36.0m or |Z| > 20.16m) result in a DIRECT_FREE_KICK.",
+        "Offside offences result in an indirect free kick at the point of active interference."
+      ],
+      "official_source_url": "https://www.theifab.com/laws/latest/free-kicks/"
+    },
+    {
+      "law_id": "LAW_14",
+      "law_number": 14,
+      "title": "The Penalty Kick",
+      "summary": "A penalty kick is awarded if a player commits a direct free kick offence inside their own penalty area or off the field as part of play within the penalty area boundary.",
+      "key_criteria": [
+        "Defending Home penalty area bounds: X in [-52.5, -36.0], Z in [-20.16, +20.16] (including boundary lines).",
+        "Defending Away penalty area bounds: X in [+36.0, +52.5], Z in [-20.16, +20.16] (including boundary lines).",
+        "A direct-free-kick tackle foul or defending handball occurring on or inside the defending team's penalty area results in a PENALTY_KICK."
+      ],
+      "official_source_url": "https://www.theifab.com/laws/latest/the-penalty-kick/"
+    }
+  ]
+}
