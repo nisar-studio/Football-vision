@@ -11,9 +11,11 @@ import { OrbitControls, PerformanceMonitor } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import gsap from "gsap";
 import * as THREE from "three";
+import { StadiumLighting } from "./lighting/StadiumLighting";
 import { Pitch } from "./stadium/Pitch";
+import { StadiumShell } from "./stadium/StadiumShell";
 
-const DEFAULT_CAMERA_POSITION: [number, number, number] = [0, 52, 76];
+const DEFAULT_CAMERA_POSITION: [number, number, number] = [0, 56, 66];
 const DEFAULT_TARGET: [number, number, number] = [0, 0, 0];
 
 function checkWebGLSupport(): boolean {
@@ -62,25 +64,26 @@ class WebGLErrorBoundary extends Component<
   }
 }
 
-interface FpsProbeProps {
-  onFpsSample?: (fps: number) => void;
+interface TelemetryProbeProps {
+  onTelemetrySample?: (fps: number, drawCalls: number) => void;
 }
 
-function FpsProbe({ onFpsSample }: FpsProbeProps) {
+function TelemetryProbe({ onTelemetrySample }: TelemetryProbeProps) {
   const framesRef = useRef(0);
   const lastSampleRef = useRef(0);
 
   useFrame((state) => {
-    if (!onFpsSample) return;
+    if (!onTelemetrySample) return;
     framesRef.current += 1;
     const elapsed = state.clock.elapsedTime;
     if (elapsed - lastSampleRef.current >= 0.5) {
       const fps = Math.round(
         framesRef.current / Math.max(0.001, elapsed - lastSampleRef.current)
       );
+      const drawCalls = state.gl.info.render.calls;
       framesRef.current = 0;
       lastSampleRef.current = elapsed;
-      onFpsSample(fps);
+      onTelemetrySample(fps, drawCalls);
     }
   });
 
@@ -165,12 +168,12 @@ function CameraRig({ resetSignal }: CameraRigProps) {
 
 export interface ArenaCanvasProps {
   resetSignal?: number;
-  onFpsSample?: (fps: number) => void;
+  onTelemetrySample?: (fps: number, drawCalls: number) => void;
 }
 
 export function ArenaCanvas({
   resetSignal = 0,
-  onFpsSample,
+  onTelemetrySample,
 }: ArenaCanvasProps) {
   const [dpr, setDpr] = useState(1.5);
   const [webglAvailable] = useState(() => checkWebGLSupport());
@@ -220,11 +223,11 @@ export function ArenaCanvas({
         className="relative h-full w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#050505]"
       >
         <Canvas
-          shadows
+          shadows="percentage"
           dpr={[1, dpr]}
           camera={{
             position: DEFAULT_CAMERA_POSITION,
-            fov: 42,
+            fov: 46,
             near: 0.5,
             far: 400,
           }}
@@ -246,32 +249,11 @@ export function ArenaCanvas({
             onIncline={() => setDpr(1.5)}
           />
 
-          {/* Stadium night-sky lighting rig */}
-          <ambientLight intensity={0.42} />
-          <hemisphereLight args={["#94a3b8", "#0b1911", 0.35]} />
-          <directionalLight
-            position={[38, 62, 42]}
-            intensity={1.75}
-            color="#f8fafc"
-            castShadow
-            shadow-mapSize={[2048, 2048]}
-            shadow-bias={-0.0004}
-            shadow-camera-near={10}
-            shadow-camera-far={180}
-            shadow-camera-left={-65}
-            shadow-camera-right={65}
-            shadow-camera-top={48}
-            shadow-camera-bottom={-48}
-          />
-          <directionalLight
-            position={[-42, 48, -36]}
-            intensity={0.55}
-            color="#bae6fd"
-          />
-
+          <StadiumLighting />
           <Pitch />
+          <StadiumShell />
           <CameraRig resetSignal={resetSignal} />
-          <FpsProbe onFpsSample={onFpsSample} />
+          <TelemetryProbe onTelemetrySample={onTelemetrySample} />
         </Canvas>
       </div>
     </WebGLErrorBoundary>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 export const PITCH_LENGTH = 105.0;
@@ -26,6 +26,21 @@ const PENALTY_ARC_HALF_ANGLE = Math.acos(
   (PENALTY_SPOT_X - (HALF_LENGTH - PENALTY_AREA_DEPTH)) / CENTER_CIRCLE_RADIUS
 );
 
+interface LineSegmentSpec {
+  x: number;
+  z: number;
+  lengthX: number;
+  lengthZ: number;
+}
+
+interface CylinderSpec {
+  position: [number, number, number];
+  rotation: [number, number, number];
+  radius: number;
+  length: number;
+  color: string;
+}
+
 function createPitchTurfTexture(): THREE.CanvasTexture {
   const width = 2048;
   const height = 1024;
@@ -44,7 +59,7 @@ function createPitchTurfTexture(): THREE.CanvasTexture {
       ctx.fillRect(i * stripeWidth, 0, Math.ceil(stripeWidth), height);
     }
 
-    // Subtle organic grass blade variation to avoid flat plastic look without noisy artifacts
+    // Subtle organic grass blade variation to avoid flat plastic look
     const imageData = ctx.getImageData(0, 0, width, height);
     const data = imageData.data;
     let seed = 1337;
@@ -79,7 +94,6 @@ function createGoalNetTexture(repeatX: number, repeatY: number): THREE.CanvasTex
     ctx.strokeStyle = "rgba(235, 240, 245, 0.72)";
     ctx.lineWidth = 4;
 
-    // Crisp woven diamond / square net grid
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(size, size);
@@ -100,28 +114,6 @@ function createGoalNetTexture(repeatX: number, repeatY: number): THREE.CanvasTex
   texture.anisotropy = 4;
   texture.needsUpdate = true;
   return texture;
-}
-
-interface LineRectProps {
-  x: number;
-  z: number;
-  lengthX: number;
-  lengthZ: number;
-}
-
-function LineRect({ x, z, lengthX, lengthZ }: LineRectProps) {
-  return (
-    <mesh position={[x, LINE_Y, z]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-      <planeGeometry args={[lengthX, lengthZ]} />
-      <meshStandardMaterial
-        color="#eef2f6"
-        roughness={0.78}
-        metalness={0.02}
-        polygonOffset
-        polygonOffsetFactor={-1}
-      />
-    </mesh>
-  );
 }
 
 interface ArcMarkingProps {
@@ -165,192 +157,22 @@ function ArcMarking({
   );
 }
 
-interface PenaltyBoxProps {
+interface GoalNetsProps {
   side: -1 | 1;
+  backNetTex: THREE.CanvasTexture;
+  topNetTex: THREE.CanvasTexture;
+  sideNetTex: THREE.CanvasTexture;
 }
 
-function PenaltyBoxMarkings({ side }: PenaltyBoxProps) {
-  const goalLineX = side * HALF_LENGTH;
-  const penaltyFrontX = side * (HALF_LENGTH - PENALTY_AREA_DEPTH);
-  const penaltyMidX = (goalLineX + penaltyFrontX) / 2;
-  const goalAreaFrontX = side * (HALF_LENGTH - GOAL_AREA_DEPTH);
-  const goalAreaMidX = (goalLineX + goalAreaFrontX) / 2;
-  const penaltySpotX = side * PENALTY_SPOT_X;
-  const arcThetaStart =
-    side === -1 ? -PENALTY_ARC_HALF_ANGLE : Math.PI - PENALTY_ARC_HALF_ANGLE;
-
-  return (
-    <group>
-      {/* 18-yard penalty area */}
-      <LineRect
-        x={penaltyFrontX}
-        z={0}
-        lengthX={LINE_WIDTH}
-        lengthZ={PENALTY_AREA_HALF_WIDTH * 2 + LINE_WIDTH}
-      />
-      <LineRect
-        x={penaltyMidX}
-        z={-PENALTY_AREA_HALF_WIDTH}
-        lengthX={PENALTY_AREA_DEPTH}
-        lengthZ={LINE_WIDTH}
-      />
-      <LineRect
-        x={penaltyMidX}
-        z={PENALTY_AREA_HALF_WIDTH}
-        lengthX={PENALTY_AREA_DEPTH}
-        lengthZ={LINE_WIDTH}
-      />
-
-      {/* 6-yard goal area */}
-      <LineRect
-        x={goalAreaFrontX}
-        z={0}
-        lengthX={LINE_WIDTH}
-        lengthZ={GOAL_AREA_HALF_WIDTH * 2 + LINE_WIDTH}
-      />
-      <LineRect
-        x={goalAreaMidX}
-        z={-GOAL_AREA_HALF_WIDTH}
-        lengthX={GOAL_AREA_DEPTH}
-        lengthZ={LINE_WIDTH}
-      />
-      <LineRect
-        x={goalAreaMidX}
-        z={GOAL_AREA_HALF_WIDTH}
-        lengthX={GOAL_AREA_DEPTH}
-        lengthZ={LINE_WIDTH}
-      />
-
-      {/* Penalty spot (11m from goal line) */}
-      <mesh
-        position={[penaltySpotX, LINE_Y, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <circleGeometry args={[0.18, 24]} />
-        <meshStandardMaterial color="#eef2f6" roughness={0.75} />
-      </mesh>
-
-      {/* Penalty arc (D) outside 18-yard box */}
-      <ArcMarking
-        x={penaltySpotX}
-        z={0}
-        radius={CENTER_CIRCLE_RADIUS}
-        thetaStart={arcThetaStart}
-        thetaLength={PENALTY_ARC_HALF_ANGLE * 2}
-        segments={40}
-      />
-    </group>
-  );
-}
-
-interface RegulationGoalProps {
-  side: -1 | 1;
-}
-
-function RegulationGoal({ side }: RegulationGoalProps) {
+function GoalNets({ side, backNetTex, topNetTex, sideNetTex }: GoalNetsProps) {
   const lineX = side * HALF_LENGTH;
   const backX = side * (HALF_LENGTH + GOAL_DEPTH);
   const midX = (lineX + backX) / 2;
   const postZ = GOAL_HALF_WIDTH + POST_RADIUS;
   const crossbarY = GOAL_HEIGHT + POST_RADIUS;
-  const postHeight = crossbarY;
-  const crossbarSpan = GOAL_WIDTH + POST_RADIUS * 4;
-  const stanchionRadius = 0.032;
-
-  const backNetTex = useMemo(() => createGoalNetTexture(26, 9), []);
-  const topNetTex = useMemo(() => createGoalNetTexture(26, 7), []);
-  const sideNetTex = useMemo(() => createGoalNetTexture(7, 9), []);
-
-  useEffect(() => {
-    return () => {
-      backNetTex.dispose();
-      topNetTex.dispose();
-      sideNetTex.dispose();
-    };
-  }, [backNetTex, topNetTex, sideNetTex]);
 
   return (
-    <group name={side === -1 ? "goal-home" : "goal-away"}>
-      {/* Regulation front goalposts (7.32m inner clearance) */}
-      <mesh position={[lineX, postHeight / 2, -postZ]} castShadow receiveShadow>
-        <cylinderGeometry args={[POST_RADIUS, POST_RADIUS, postHeight, 20]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.28} metalness={0.35} />
-      </mesh>
-      <mesh position={[lineX, postHeight / 2, postZ]} castShadow receiveShadow>
-        <cylinderGeometry args={[POST_RADIUS, POST_RADIUS, postHeight, 20]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.28} metalness={0.35} />
-      </mesh>
-
-      {/* Crossbar (2.44m inner height) */}
-      <mesh
-        position={[lineX, crossbarY, 0]}
-        rotation={[Math.PI / 2, 0, 0]}
-        castShadow
-        receiveShadow
-      >
-        <cylinderGeometry args={[POST_RADIUS, POST_RADIUS, crossbarSpan, 20]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.28} metalness={0.35} />
-      </mesh>
-
-      {/* Rear stanchion frame */}
-      {([-postZ, postZ] as const).map((zPos, idx) => (
-        <group key={idx}>
-          {/* Top depth bar */}
-          <mesh
-            position={[midX, crossbarY, zPos]}
-            rotation={[0, 0, Math.PI / 2]}
-            castShadow
-          >
-            <cylinderGeometry
-              args={[stanchionRadius, stanchionRadius, GOAL_DEPTH, 12]}
-            />
-            <meshStandardMaterial color="#cbd5e1" roughness={0.4} metalness={0.5} />
-          </mesh>
-          {/* Back vertical stanchion */}
-          <mesh position={[backX, postHeight / 2, zPos]} castShadow>
-            <cylinderGeometry
-              args={[stanchionRadius, stanchionRadius, postHeight, 12]}
-            />
-            <meshStandardMaterial color="#cbd5e1" roughness={0.4} metalness={0.5} />
-          </mesh>
-          {/* Base ground bar */}
-          <mesh
-            position={[midX, stanchionRadius, zPos]}
-            rotation={[0, 0, Math.PI / 2]}
-            receiveShadow
-          >
-            <cylinderGeometry
-              args={[stanchionRadius, stanchionRadius, GOAL_DEPTH, 12]}
-            />
-            <meshStandardMaterial color="#94a3b8" roughness={0.5} metalness={0.45} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Back top and base cross-ties */}
-      <mesh
-        position={[backX, crossbarY, 0]}
-        rotation={[Math.PI / 2, 0, 0]}
-        castShadow
-      >
-        <cylinderGeometry
-          args={[stanchionRadius, stanchionRadius, crossbarSpan, 12]}
-        />
-        <meshStandardMaterial color="#cbd5e1" roughness={0.4} metalness={0.5} />
-      </mesh>
-      <mesh
-        position={[backX, stanchionRadius, 0]}
-        rotation={[Math.PI / 2, 0, 0]}
-        receiveShadow
-      >
-        <cylinderGeometry
-          args={[stanchionRadius, stanchionRadius, crossbarSpan, 12]}
-        />
-        <meshStandardMaterial color="#94a3b8" roughness={0.5} metalness={0.45} />
-      </mesh>
-
-      {/* Semi-transparent net mesh panels */}
+    <group name={side === -1 ? "goal-nets-home" : "goal-nets-away"}>
       {/* Back net */}
       <mesh
         position={[backX, crossbarY / 2, 0]}
@@ -397,19 +219,231 @@ function RegulationGoal({ side }: RegulationGoalProps) {
 }
 
 export function Pitch() {
+  const lineSegmentsRef = useRef<THREE.InstancedMesh | null>(null);
+  const spotsRef = useRef<THREE.InstancedMesh | null>(null);
+  const goalCylindersRef = useRef<THREE.InstancedMesh | null>(null);
+
   const turfTexture = useMemo(() => createPitchTurfTexture(), []);
+  const backNetTex = useMemo(() => createGoalNetTexture(26, 9), []);
+  const topNetTex = useMemo(() => createGoalNetTexture(26, 7), []);
+  const sideNetTex = useMemo(() => createGoalNetTexture(7, 9), []);
+
+  const linePlaneGeo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+  const spotCircleGeo = useMemo(() => new THREE.CircleGeometry(0.2, 24), []);
+  const unitCylinderGeo = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, 16), []);
+
+  const lineSegments = useMemo<LineSegmentSpec[]>(() => {
+    const segments: LineSegmentSpec[] = [
+      // Touchlines & goal lines & halfway line
+      { x: 0, z: -HALF_WIDTH, lengthX: PITCH_LENGTH + LINE_WIDTH, lengthZ: LINE_WIDTH },
+      { x: 0, z: HALF_WIDTH, lengthX: PITCH_LENGTH + LINE_WIDTH, lengthZ: LINE_WIDTH },
+      { x: -HALF_LENGTH, z: 0, lengthX: LINE_WIDTH, lengthZ: PITCH_WIDTH },
+      { x: HALF_LENGTH, z: 0, lengthX: LINE_WIDTH, lengthZ: PITCH_WIDTH },
+      { x: 0, z: 0, lengthX: LINE_WIDTH, lengthZ: PITCH_WIDTH },
+    ];
+
+    for (const side of [-1, 1] as const) {
+      const goalLineX = side * HALF_LENGTH;
+      const penaltyFrontX = side * (HALF_LENGTH - PENALTY_AREA_DEPTH);
+      const penaltyMidX = (goalLineX + penaltyFrontX) / 2;
+      const goalAreaFrontX = side * (HALF_LENGTH - GOAL_AREA_DEPTH);
+      const goalAreaMidX = (goalLineX + goalAreaFrontX) / 2;
+
+      segments.push(
+        // 18-yard penalty area
+        {
+          x: penaltyFrontX,
+          z: 0,
+          lengthX: LINE_WIDTH,
+          lengthZ: PENALTY_AREA_HALF_WIDTH * 2 + LINE_WIDTH,
+        },
+        {
+          x: penaltyMidX,
+          z: -PENALTY_AREA_HALF_WIDTH,
+          lengthX: PENALTY_AREA_DEPTH,
+          lengthZ: LINE_WIDTH,
+        },
+        {
+          x: penaltyMidX,
+          z: PENALTY_AREA_HALF_WIDTH,
+          lengthX: PENALTY_AREA_DEPTH,
+          lengthZ: LINE_WIDTH,
+        },
+        // 6-yard goal area
+        {
+          x: goalAreaFrontX,
+          z: 0,
+          lengthX: LINE_WIDTH,
+          lengthZ: GOAL_AREA_HALF_WIDTH * 2 + LINE_WIDTH,
+        },
+        {
+          x: goalAreaMidX,
+          z: -GOAL_AREA_HALF_WIDTH,
+          lengthX: GOAL_AREA_DEPTH,
+          lengthZ: LINE_WIDTH,
+        },
+        {
+          x: goalAreaMidX,
+          z: GOAL_AREA_HALF_WIDTH,
+          lengthX: GOAL_AREA_DEPTH,
+          lengthZ: LINE_WIDTH,
+        }
+      );
+    }
+
+    return segments;
+  }, []);
+
+  const goalCylinders = useMemo<CylinderSpec[]>(() => {
+    const items: CylinderSpec[] = [];
+    const postZ = GOAL_HALF_WIDTH + POST_RADIUS;
+    const crossbarY = GOAL_HEIGHT + POST_RADIUS;
+    const postHeight = crossbarY;
+    const crossbarSpan = GOAL_WIDTH + POST_RADIUS * 4;
+    const stanchionRadius = 0.032;
+
+    for (const side of [-1, 1] as const) {
+      const lineX = side * HALF_LENGTH;
+      const backX = side * (HALF_LENGTH + GOAL_DEPTH);
+      const midX = (lineX + backX) / 2;
+
+      items.push(
+        // Front goalposts & crossbar (7.32m x 2.44m inner clearance)
+        {
+          position: [lineX, postHeight / 2, -postZ],
+          rotation: [0, 0, 0],
+          radius: POST_RADIUS,
+          length: postHeight,
+          color: "#f8fafc",
+        },
+        {
+          position: [lineX, postHeight / 2, postZ],
+          rotation: [0, 0, 0],
+          radius: POST_RADIUS,
+          length: postHeight,
+          color: "#f8fafc",
+        },
+        {
+          position: [lineX, crossbarY, 0],
+          rotation: [Math.PI / 2, 0, 0],
+          radius: POST_RADIUS,
+          length: crossbarSpan,
+          color: "#f8fafc",
+        },
+        // Rear stanchion back cross-ties
+        {
+          position: [backX, crossbarY, 0],
+          rotation: [Math.PI / 2, 0, 0],
+          radius: stanchionRadius,
+          length: crossbarSpan,
+          color: "#cbd5e1",
+        },
+        {
+          position: [backX, stanchionRadius, 0],
+          rotation: [Math.PI / 2, 0, 0],
+          radius: stanchionRadius,
+          length: crossbarSpan,
+          color: "#94a3b8",
+        }
+      );
+
+      for (const zPos of [-postZ, postZ] as const) {
+        items.push(
+          {
+            position: [midX, crossbarY, zPos],
+            rotation: [0, 0, Math.PI / 2],
+            radius: stanchionRadius,
+            length: GOAL_DEPTH,
+            color: "#cbd5e1",
+          },
+          {
+            position: [backX, postHeight / 2, zPos],
+            rotation: [0, 0, 0],
+            radius: stanchionRadius,
+            length: postHeight,
+            color: "#cbd5e1",
+          },
+          {
+            position: [midX, stanchionRadius, zPos],
+            rotation: [0, 0, Math.PI / 2],
+            radius: stanchionRadius,
+            length: GOAL_DEPTH,
+            color: "#94a3b8",
+          }
+        );
+      }
+    }
+    return items;
+  }, []);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+
+    if (lineSegmentsRef.current) {
+      lineSegments.forEach((seg, i) => {
+        dummy.position.set(seg.x, LINE_Y, seg.z);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(seg.lengthX, seg.lengthZ, 1);
+        dummy.updateMatrix();
+        lineSegmentsRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      lineSegmentsRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (spotsRef.current) {
+      [-PENALTY_SPOT_X, 0, PENALTY_SPOT_X].forEach((x, i) => {
+        dummy.position.set(x, LINE_Y, 0);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        spotsRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      spotsRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (goalCylindersRef.current) {
+      const color = new THREE.Color();
+      goalCylinders.forEach((cyl, i) => {
+        dummy.position.set(cyl.position[0], cyl.position[1], cyl.position[2]);
+        dummy.rotation.set(cyl.rotation[0], cyl.rotation[1], cyl.rotation[2]);
+        dummy.scale.set(cyl.radius, cyl.length, cyl.radius);
+        dummy.updateMatrix();
+        goalCylindersRef.current!.setMatrixAt(i, dummy.matrix);
+        color.set(cyl.color);
+        goalCylindersRef.current!.setColorAt(i, color);
+      });
+      goalCylindersRef.current.instanceMatrix.needsUpdate = true;
+      if (goalCylindersRef.current.instanceColor) {
+        goalCylindersRef.current.instanceColor.needsUpdate = true;
+      }
+    }
+  }, [lineSegments, goalCylinders]);
 
   useEffect(() => {
     return () => {
       turfTexture.dispose();
+      backNetTex.dispose();
+      topNetTex.dispose();
+      sideNetTex.dispose();
+      linePlaneGeo.dispose();
+      spotCircleGeo.dispose();
+      unitCylinderGeo.dispose();
     };
-  }, [turfTexture]);
+  }, [
+    turfTexture,
+    backNetTex,
+    topNetTex,
+    sideNetTex,
+    linePlaneGeo,
+    spotCircleGeo,
+    unitCylinderGeo,
+  ]);
 
   return (
     <group name="fifa-regulation-pitch">
       {/* Outer dark stadium apron */}
       <mesh position={[0, -0.04, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[144, 102]} />
+        <planeGeometry args={[165, 125]} />
         <meshStandardMaterial color="#090a0d" roughness={0.95} metalness={0.05} />
       </mesh>
 
@@ -429,34 +463,31 @@ export function Pitch() {
         />
       </mesh>
 
-      {/* Touchlines (Z = -34m, +34m) */}
-      <LineRect
-        x={0}
-        z={-HALF_WIDTH}
-        lengthX={PITCH_LENGTH + LINE_WIDTH}
-        lengthZ={LINE_WIDTH}
-      />
-      <LineRect
-        x={0}
-        z={HALF_WIDTH}
-        lengthX={PITCH_LENGTH + LINE_WIDTH}
-        lengthZ={LINE_WIDTH}
-      />
-
-      {/* Goal lines (X = -52.5m, +52.5m) & Halfway line (X = 0) */}
-      <LineRect x={-HALF_LENGTH} z={0} lengthX={LINE_WIDTH} lengthZ={PITCH_WIDTH} />
-      <LineRect x={HALF_LENGTH} z={0} lengthX={LINE_WIDTH} lengthZ={PITCH_WIDTH} />
-      <LineRect x={0} z={0} lengthX={LINE_WIDTH} lengthZ={PITCH_WIDTH} />
-
-      {/* Center spot & 9.15m Center circle */}
-      <mesh
-        position={[0, LINE_Y, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
+      {/* Instanced regulation straight white markings (17 segments -> 1 draw call) */}
+      <instancedMesh
+        ref={lineSegmentsRef}
+        args={[linePlaneGeo, undefined, lineSegments.length]}
         receiveShadow
       >
-        <circleGeometry args={[0.22, 24]} />
+        <meshStandardMaterial
+          color="#eef2f6"
+          roughness={0.78}
+          metalness={0.02}
+          polygonOffset
+          polygonOffsetFactor={-1}
+        />
+      </instancedMesh>
+
+      {/* Instanced center spot & penalty spots (3 spots -> 1 draw call) */}
+      <instancedMesh
+        ref={spotsRef}
+        args={[spotCircleGeo, undefined, 3]}
+        receiveShadow
+      >
         <meshStandardMaterial color="#eef2f6" roughness={0.75} />
-      </mesh>
+      </instancedMesh>
+
+      {/* 9.15m Center circle */}
       <ArcMarking
         x={0}
         z={0}
@@ -466,9 +497,23 @@ export function Pitch() {
         segments={96}
       />
 
-      {/* Both penalty boxes, goal areas, penalty spots, and penalty arcs */}
-      <PenaltyBoxMarkings side={-1} />
-      <PenaltyBoxMarkings side={1} />
+      {/* Penalty arcs (D) outside 18-yard boxes */}
+      <ArcMarking
+        x={-PENALTY_SPOT_X}
+        z={0}
+        radius={CENTER_CIRCLE_RADIUS}
+        thetaStart={-PENALTY_ARC_HALF_ANGLE}
+        thetaLength={PENALTY_ARC_HALF_ANGLE * 2}
+        segments={40}
+      />
+      <ArcMarking
+        x={PENALTY_SPOT_X}
+        z={0}
+        radius={CENTER_CIRCLE_RADIUS}
+        thetaStart={Math.PI - PENALTY_ARC_HALF_ANGLE}
+        thetaLength={PENALTY_ARC_HALF_ANGLE * 2}
+        segments={40}
+      />
 
       {/* Four 1.0m Corner arcs */}
       <ArcMarking
@@ -504,9 +549,29 @@ export function Pitch() {
         segments={20}
       />
 
-      {/* Regulation 7.32m x 2.44m 3D goals at X = -52.5m and X = +52.5m */}
-      <RegulationGoal side={-1} />
-      <RegulationGoal side={1} />
+      {/* Instanced 3D regulation goalposts, crossbars, and rear stanchions (1 draw call) */}
+      <instancedMesh
+        ref={goalCylindersRef}
+        args={[unitCylinderGeo, undefined, goalCylinders.length]}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial roughness={0.32} metalness={0.4} />
+      </instancedMesh>
+
+      {/* Semi-transparent net mesh panels for both 7.32m x 2.44m goals */}
+      <GoalNets
+        side={-1}
+        backNetTex={backNetTex}
+        topNetTex={topNetTex}
+        sideNetTex={sideNetTex}
+      />
+      <GoalNets
+        side={1}
+        backNetTex={backNetTex}
+        topNetTex={topNetTex}
+        sideNetTex={sideNetTex}
+      />
     </group>
   );
 }

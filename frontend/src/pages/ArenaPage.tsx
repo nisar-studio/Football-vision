@@ -8,14 +8,17 @@ export function ArenaPage() {
   const apiStatus = useUIStore((state) => state.apiStatus);
   const apiHealth = useUIStore((state) => state.apiHealth);
   const [resetSignal, setResetSignal] = useState(0);
-  const [fps, setFps] = useState<number | null>(null);
+  const [telemetry, setTelemetry] = useState<{
+    fps: number | null;
+    drawCalls: number | null;
+  }>({ fps: null, drawCalls: null });
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 2 · Milestone 2.1
+            Route: /arena · Phase 2 · Milestone 2.2
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -27,7 +30,9 @@ export function ArenaPage() {
             data-testid="arena-fps-badge"
             className="fv-telemetry inline-flex items-center rounded-lg border border-white/10 bg-[#0E0E10] px-3 py-2 text-xs text-zinc-300"
           >
-            {fps !== null ? `${fps} FPS` : "FPS: --"}
+            {telemetry.fps !== null
+              ? `${telemetry.fps} FPS · ${telemetry.drawCalls ?? "--"} CALLS`
+              : "FPS: --"}
           </span>
 
           <button
@@ -51,7 +56,12 @@ export function ArenaPage() {
 
       {/* 3D Stadium Pitch Viewport */}
       <section className="relative h-[62vh] min-h-[480px] max-h-[720px] w-full">
-        <ArenaCanvas resetSignal={resetSignal} onFpsSample={setFps} />
+        <ArenaCanvas
+          resetSignal={resetSignal}
+          onTelemetrySample={(fps, drawCalls) =>
+            setTelemetry({ fps, drawCalls })
+          }
+        />
 
         {/* Non-blocking telemetry overlay */}
         <div className="pointer-events-none absolute left-4 top-4 flex flex-wrap items-center gap-2">
