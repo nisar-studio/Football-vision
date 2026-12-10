@@ -1,10 +1,14 @@
+import asyncio
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 from pydantic import ValidationError
 
+import app.models.match_models  # noqa: F401
 from app.core.config import Settings
+from app.core.database import Base, create_async_engine_from_url, get_db
 from app.main import app
 from app.schemas.match_contract import (
     AnimationState,
@@ -37,13 +41,42 @@ def test_health_endpoint() -> None:
 
 
 def test_matches_endpoint_returns_empty_list() -> None:
-    response = client.get("/api/v1/matches")
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload == {"matches": [], "total": 0}
-    validated = MatchListResponse.model_validate(payload)
-    assert validated.total == 0
-    assert validated.matches == []
+    async def _check_empty_matches() -> None:
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+        test_engine = create_async_engine_from_url("sqlite+aiosqlite:///:memory:")
+        async with test_engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        session_factory = async_sessionmaker(
+            bind=test_engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+        )
+
+        async def _override_get_db():
+            async with session_factory() as session:
+                yield session
+
+        app.dependency_overrides[get_db] = _override_get_db
+        try:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport,
+                base_url="http://testserver",
+            ) as async_client:
+                response = await async_client.get("/api/v1/matches")
+            assert response.status_code == 200
+            payload = response.json()
+            assert payload == {"matches": [], "total": 0}
+            validated = MatchListResponse.model_validate(payload)
+            assert validated.total == 0
+            assert validated.matches == []
+        finally:
+            app.dependency_overrides.clear()
+            await test_engine.dispose()
+
+    asyncio.run(_check_empty_matches())
 
 
 def test_cors_header_for_local_vite_origin() -> None:

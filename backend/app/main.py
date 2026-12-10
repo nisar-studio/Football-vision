@@ -1,8 +1,23 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.matches import router as matches_router
 from app.core.config import settings
-from app.schemas.match_contract import HealthResponse, MatchListResponse
+from app.core.database import dispose_db, init_db
+from app.schemas.match_contract import HealthResponse
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Initialize database schema on startup and dispose pools on shutdown."""
+    await init_db()
+    try:
+        yield
+    finally:
+        await dispose_db()
 
 
 def create_app() -> FastAPI:
@@ -11,6 +26,7 @@ def create_app() -> FastAPI:
         title="Football Vision API",
         description="Unified Match Data Contract (UMDC) backend for Football Vision.",
         version=settings.app_version,
+        lifespan=_lifespan,
     )
 
     application.add_middleware(
@@ -34,14 +50,7 @@ def create_app() -> FastAPI:
             version=settings.app_version,
         )
 
-    @application.get(
-        f"{settings.api_v1_prefix}/matches",
-        response_model=MatchListResponse,
-        tags=["matches"],
-    )
-    async def list_matches() -> MatchListResponse:
-        """Return available matches (empty until match adapters are registered)."""
-        return MatchListResponse(matches=[], total=0)
+    application.include_router(matches_router, prefix=settings.api_v1_prefix)
 
     return application
 
