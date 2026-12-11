@@ -1,5 +1,17 @@
-import { ArrowUpRight, Box, Cpu, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  Box,
+  CheckCircle2,
+  Cpu,
+  History,
+  Radio,
+  ShieldCheck,
+} from "lucide-react";
 import { Link } from "react-router-dom";
+import { getRulesCatalog, listMatches } from "../services/apiClient";
 import { useUIStore } from "../store/useUIStore";
 
 interface PillarItem {
@@ -7,9 +19,12 @@ interface PillarItem {
   title: string;
   subtitle: string;
   description: string;
-  phaseLabel: string;
+  statusBadge: string;
+  ctaLabel: string;
+  to: string;
   accent: "blue" | "green";
   icon: typeof Box;
+  testId: string;
 }
 
 const PILLARS: PillarItem[] = [
@@ -18,63 +33,159 @@ const PILLARS: PillarItem[] = [
     title: "3D Match Arena",
     subtitle: "60Hz Spatial Replay",
     description:
-      "Interpolates 10Hz MatchTickFrame keyframes into a 60Hz Three.js tactical canvas across a canonical 105m × 68m Y-up FIFA pitch.",
-    phaseLabel: "Phase 2 · Canvas Pending",
+      "Interpolates 10Hz MatchTickFrame keyframes into a 60Hz Three.js tactical canvas across a canonical 105m × 68m Y-up FIFA pitch with 22 articulated players.",
+    statusBadge: "LIVE • 60Hz R3F",
+    ctaLabel: "Launch 3D Arena",
+    to: "/arena",
     accent: "blue",
     icon: Box,
+    testId: "pillar-card-arena",
   },
   {
     id: "rules",
     title: "Rule Vision",
     subtitle: "Deterministic Officiating",
     description:
-      "Evaluates Law 11 offsides, goal-line crossings, and infringement margins using strict RuleVerdict geometry and frame-anchored coordinates.",
-    phaseLabel: "Phase 3 · Engine Pending",
+      "Evaluates Law 11 offsides, penalty box tackles, DOGSO red cards, and handballs using exact RuleVerdict geometry, 3D VAR planes, and slow-motion replays.",
+    statusBadge: "LIVE • IFAB 2026/27",
+    ctaLabel: "Inspect VAR Scenarios",
+    to: "/arena?scenario=marginal_offside_trap",
     accent: "green",
     icon: ShieldCheck,
+    testId: "pillar-card-rules",
   },
   {
     id: "intelligence",
     title: "Tactical & AI Intelligence",
     subtitle: "Provenance-Aware Telemetry",
     description:
-      "Computes MatchEvent expected goals (xG), spatial pressing lanes, and explicitly separates SIMULATED, HISTORICAL_RECONSTRUCTED, and LIVE_EVENTS feeds.",
-    phaseLabel: "Phase 4 · Models Pending",
+      "Computes 21×14 heatmaps, passing networks, movement trails, geometric xG, Hudl StatsBomb 360° historical replays, and evidence-grounded Gemini analysis.",
+    statusBadge: "LIVE • GEMINI + xG",
+    ctaLabel: "Explore Historical & Tactics",
+    to: "/historical",
     accent: "blue",
     icon: Cpu,
+    testId: "pillar-card-intelligence",
   },
 ];
 
-const MILESTONES = [
+const QUICK_LAUNCH_LINKS = [
   {
-    code: "1.1",
-    scope: "UMDC Architecture & FastAPI Backend",
-    detail:
-      "105m × 68m coordinate contract, strict Pydantic v2 schemas, /api/v1/health & /api/v1/matches.",
-    state: "Complete",
-    tone: "green" as const,
+    label: "Open 3D Match Arena",
+    to: "/arena",
+    icon: Box,
+    accent: "text-[#00A3FF]",
+    testId: "quick-launch-arena",
   },
   {
-    code: "1.2",
-    scope: "Frontend Scaffold, Mirror Types & Dark UI Shell",
-    detail:
-      "Vite + React + TypeScript shell, exact UMDC TypeScript mirror types, Zustand health store.",
-    state: "Active",
-    tone: "blue" as const,
+    label: "Launch Offside VAR Demo",
+    to: "/arena?scenario=marginal_offside_trap",
+    icon: ShieldCheck,
+    accent: "text-[#22C55E]",
+    testId: "quick-launch-var",
   },
   {
-    code: "2.0+",
-    scope: "3D Pitch Renderer, Data Adapters & Rule Engine",
+    label: "Historical 360° Replays",
+    to: "/historical",
+    icon: History,
+    accent: "text-amber-300",
+    testId: "quick-launch-historical",
+  },
+  {
+    label: "Live Match Centre",
+    to: "/live",
+    icon: Radio,
+    accent: "text-[#22C55E]",
+    testId: "quick-launch-live",
+  },
+  {
+    label: "IFAB Learning Centre",
+    to: "/learn",
+    icon: BookOpen,
+    accent: "text-[#7DD3FC]",
+    testId: "quick-launch-learn",
+  },
+];
+
+const BUILD_LEDGER_PHASES = [
+  {
+    code: "PH 1–2",
+    scope: "UMDC Architecture & 3D Broadcast Stadium",
     detail:
-      "Three.js arena mounting, deterministic match simulation, and tactical telemetry overlays.",
-    state: "Scheduled",
-    tone: "muted" as const,
+      "Canonical 105m × 68m Y-up FIFA geometry, floodlight towers, GSAP camera director, and zero-allocation Three.js stage.",
+    state: "COMPLETED",
+  },
+  {
+    code: "PH 3–4",
+    scope: "22 Articulated Players, Physics & Seeded 10Hz Simulator",
+    detail:
+      "GLB/procedural skeletal FSM, aerodynamic drag + Magnus curve ball engine, PostgreSQL chunked storage, and 60Hz client interpolation.",
+    state: "COMPLETED",
+  },
+  {
+    code: "PH 5–6",
+    scope: "IFAB Rule Vision Engine & 3D Tactical Telemetry",
+    detail:
+      "Deterministic Laws 9–14 evaluator, 4 curated 3D VAR scenarios, 21×14 spatial heatmaps, passing networks, 5s trails, and geometric xG.",
+    state: "COMPLETED",
+  },
+  {
+    code: "PH 7–8",
+    scope: "Grounded Gemini AI Analyst & StatsBomb 360° Explorer",
+    detail:
+      "Structured JSON explanations pruned against verified match evidence, audit cache, and Hudl StatsBomb Open Data coordinate reconstruction.",
+    state: "COMPLETED",
+  },
+  {
+    code: "PH 9–10",
+    scope: "Live Event Centre, IFAB Quizzes & Production Split",
+    detail:
+      "Honest TTL-cached live scores & WebSockets, interactive referee quizzes, route-level lazy WebGL chunks, and Render/Vercel configs.",
+    state: "COMPLETED",
   },
 ];
 
 export function OverviewPage() {
   const apiStatus = useUIStore((state) => state.apiStatus);
   const apiHealth = useUIStore((state) => state.apiHealth);
+
+  const [persistedMatchesCount, setPersistedMatchesCount] = useState<number | null>(
+    null
+  );
+  const [lawsCount, setLawsCount] = useState<number | null>(null);
+  const [scenariosCount, setScenariosCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    void listMatches(undefined, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setPersistedMatchesCount(res.total);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPersistedMatchesCount(null);
+        }
+      });
+
+    void getRulesCatalog(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setLawsCount(res.laws.length);
+          setScenariosCount(res.scenarios.length);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setLawsCount(null);
+          setScenariosCount(null);
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
 
   return (
     <div className="space-y-14">
@@ -86,10 +197,10 @@ export function OverviewPage() {
         />
 
         <div className="relative max-w-3xl space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#00A3FF]/30 bg-[#00A3FF]/10 px-3 py-1 text-[11px] font-medium text-[#7DD3FC]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#00A3FF]" />
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-3 py-1 text-[11px] font-medium text-[#86EFAC]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#22C55E]" />
             <span className="fv-telemetry">
-              PHASE 1 · MILESTONE 1.2 · FOUNDATION SHELL
+              PRODUCTION SYSTEM · 3D SPATIAL ENGINE &amp; IFAB RULE VISION
             </span>
           </div>
 
@@ -105,21 +216,32 @@ export function OverviewPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 pt-1">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
               to="/arena"
-              className="inline-flex items-center gap-2 rounded-lg border border-[#00A3FF]/40 bg-[#00A3FF]/15 px-4 py-2 text-xs font-medium tracking-wide text-white transition-colors hover:border-[#00A3FF]/70 hover:bg-[#00A3FF]/25"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#00A3FF]/45 bg-[#00A3FF]/18 px-4 py-2 text-xs font-medium tracking-wide text-white transition-colors hover:border-[#00A3FF]/75 hover:bg-[#00A3FF]/28"
             >
-              <span>Inspect 3D Arena Stage</span>
+              <span>Launch 3D Arena</span>
               <ArrowUpRight className="h-3.5 w-3.5 text-[#00A3FF]" />
             </Link>
 
-            <span className="fv-telemetry text-xs text-zinc-400">
+            <Link
+              to="/arena?scenario=marginal_offside_trap"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#22C55E]/35 bg-[#22C55E]/10 px-4 py-2 text-xs font-medium tracking-wide text-[#86EFAC] transition-colors hover:border-[#22C55E]/65 hover:bg-[#22C55E]/20"
+            >
+              <span>Inspect Offside VAR</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+
+            <span
+              data-testid="overview-health-status"
+              className="fv-telemetry text-xs text-zinc-400"
+            >
               {apiStatus === "online" && apiHealth
                 ? `CONNECTED: ${apiHealth.service.toUpperCase()} (${apiHealth.version})`
                 : apiStatus === "checking"
                   ? "PROBING /api/v1/health..."
-                  : "BACKEND UNREACHABLE ON PORT 8000"}
+                  : "BACKEND TELEMETRY OFFLINE"}
             </span>
           </div>
         </div>
@@ -136,14 +258,6 @@ export function OverviewPage() {
           </div>
           <div className="bg-[#0B0B0D] p-4">
             <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
-              Pitch Origin
-            </p>
-            <p className="fv-telemetry mt-1 text-sm font-medium text-zinc-100">
-              (0.0, 0.0, 0.0)
-            </p>
-          </div>
-          <div className="bg-[#0B0B0D] p-4">
-            <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
               Temporal Pipeline
             </p>
             <p className="fv-telemetry mt-1 text-sm font-medium text-[#00A3FF]">
@@ -152,12 +266,57 @@ export function OverviewPage() {
           </div>
           <div className="bg-[#0B0B0D] p-4">
             <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
-              Provenance Tags
+              Persisted Matches
             </p>
-            <p className="fv-telemetry mt-1 text-sm font-medium text-[#22C55E]">
-              3 CONTRACT SOURCES
+            <p
+              data-testid="overview-match-count"
+              className="fv-telemetry mt-1 text-sm font-medium text-zinc-100"
+            >
+              {persistedMatchesCount !== null
+                ? `${persistedMatchesCount} STORED IN DB`
+                : apiStatus === "online"
+                  ? "LOADING..."
+                  : "—"}
             </p>
           </div>
+          <div className="bg-[#0B0B0D] p-4">
+            <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
+              IFAB &amp; VAR Engine
+            </p>
+            <p
+              data-testid="overview-rules-count"
+              className="fv-telemetry mt-1 text-sm font-medium text-[#22C55E]"
+            >
+              {lawsCount !== null && scenariosCount !== null
+                ? `${lawsCount} LAWS · ${scenariosCount} SCENARIOS`
+                : apiStatus === "online"
+                  ? "LOADING..."
+                  : "—"}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Quick-Launch Strip */}
+      <section aria-label="Quick-launch routes" data-testid="quick-launch-strip">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0B0B0D]/90 p-2.5">
+          <span className="fv-telemetry px-2 text-[10px] uppercase tracking-wider text-zinc-500">
+            Quick Launch
+          </span>
+          {QUICK_LAUNCH_LINKS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.testId}
+                to={item.to}
+                data-testid={item.testId}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#0E0E10] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-[#00A3FF]/45 hover:bg-white/[0.05] hover:text-white"
+              >
+                <Icon className={`h-3.5 w-3.5 ${item.accent}`} />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
@@ -176,24 +335,32 @@ export function OverviewPage() {
             </h2>
           </div>
           <p className="fv-telemetry text-xs text-zinc-500">
-            STRICT MIRROR OF backend/app/schemas/match_contract.py
+            UNIFIED MATCH DATA CONTRACT • 10Hz → 60Hz
           </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
           {PILLARS.map((pillar) => {
             const Icon = pillar.icon;
-            const iconColor =
-              pillar.accent === "green" ? "text-[#22C55E]" : "text-[#00A3FF]";
-            const iconBorder =
-              pillar.accent === "green"
-                ? "border-[#22C55E]/25 bg-[#22C55E]/10"
-                : "border-[#00A3FF]/25 bg-[#00A3FF]/10";
+            const isGreen = pillar.accent === "green";
+            const iconColor = isGreen ? "text-[#22C55E]" : "text-[#00A3FF]";
+            const iconBorder = isGreen
+              ? "border-[#22C55E]/25 bg-[#22C55E]/10"
+              : "border-[#00A3FF]/25 bg-[#00A3FF]/10";
+            const badgeTone = isGreen
+              ? "border-[#22C55E]/30 bg-[#22C55E]/10 text-[#86EFAC]"
+              : "border-[#00A3FF]/30 bg-[#00A3FF]/10 text-[#7DD3FC]";
+            const dotTone = isGreen ? "bg-[#22C55E]" : "bg-[#00A3FF]";
+            const hoverBorder = isGreen
+              ? "hover:border-[#22C55E]/45"
+              : "hover:border-[#00A3FF]/45";
 
             return (
-              <article
+              <Link
                 key={pillar.id}
-                className="fv-glass-card flex flex-col justify-between rounded-xl p-5"
+                to={pillar.to}
+                data-testid={pillar.testId}
+                className={`fv-glass-card group flex flex-col justify-between rounded-xl p-5 transition-colors ${hoverBorder}`}
               >
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-3">
@@ -202,8 +369,11 @@ export function OverviewPage() {
                     >
                       <Icon className={`h-4 w-4 ${iconColor}`} />
                     </span>
-                    <span className="fv-telemetry rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 text-[10px] text-zinc-400">
-                      {pillar.phaseLabel}
+                    <span
+                      className={`fv-telemetry inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] ${badgeTone}`}
+                    >
+                      <span className={`h-1.5 w-1.5 rounded-full ${dotTone}`} />
+                      <span>{pillar.statusBadge}</span>
                     </span>
                   </div>
 
@@ -219,62 +389,85 @@ export function OverviewPage() {
                     </p>
                   </div>
                 </div>
-              </article>
+
+                <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs font-medium text-zinc-200 group-hover:text-white">
+                  <span>{pillar.ctaLabel}</span>
+                  <ArrowRight
+                    className={`h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 ${iconColor}`}
+                  />
+                </div>
+              </Link>
             );
           })}
         </div>
       </section>
 
-      {/* Honest Milestone Status */}
+      {/* Completed Build Ledger */}
       <section aria-labelledby="roadmap-heading" className="space-y-4">
-        <div>
-          <p className="fv-telemetry text-[11px] uppercase text-zinc-500">
-            Build Ledger
-          </p>
-          <h2
-            id="roadmap-heading"
-            className="mt-1 text-xl font-semibold tracking-tight text-white"
-          >
-            Phase Status Indicators
-          </h2>
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+          <div>
+            <p className="fv-telemetry text-[11px] uppercase text-zinc-500">
+              Build Ledger
+            </p>
+            <h2
+              id="roadmap-heading"
+              className="mt-1 text-xl font-semibold tracking-tight text-white"
+            >
+              System Release Status
+            </h2>
+          </div>
+          <div className="fv-telemetry flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+            <span className="rounded-md border border-white/10 bg-[#0E0E10] px-2.5 py-1">
+              API:{" "}
+              <span
+                className={
+                  apiStatus === "online" ? "text-[#22C55E]" : "text-zinc-300"
+                }
+              >
+                {apiStatus === "online"
+                  ? "ONLINE"
+                  : apiStatus === "checking"
+                    ? "CHECKING"
+                    : "OFFLINE"}
+              </span>
+            </span>
+            {persistedMatchesCount !== null ? (
+              <span className="rounded-md border border-white/10 bg-[#0E0E10] px-2.5 py-1">
+                {persistedMatchesCount} MATCHES READY
+              </span>
+            ) : null}
+          </div>
         </div>
 
-        <div className="fv-surface overflow-hidden rounded-xl">
+        <div
+          data-testid="build-ledger"
+          className="fv-surface overflow-hidden rounded-xl"
+        >
           <div className="divide-y divide-white/[0.08]">
-            {MILESTONES.map((item) => {
-              const badgeStyle =
-                item.tone === "green"
-                  ? "border-[#22C55E]/30 bg-[#22C55E]/10 text-[#86EFAC]"
-                  : item.tone === "blue"
-                    ? "border-[#00A3FF]/30 bg-[#00A3FF]/10 text-[#7DD3FC]"
-                    : "border-white/10 bg-white/[0.03] text-zinc-400";
-
-              return (
-                <div
-                  key={item.code}
-                  className="flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center"
-                >
-                  <div className="flex items-start gap-4">
-                    <span className="fv-telemetry mt-0.5 rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[11px] text-zinc-300">
-                      {item.code}
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-medium text-zinc-100">
-                        {item.scope}
-                      </h3>
-                      <p className="mt-0.5 text-xs text-zinc-400">
-                        {item.detail}
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`fv-telemetry self-start rounded-full border px-2.5 py-0.5 text-[11px] sm:self-center ${badgeStyle}`}
-                  >
-                    {item.state}
+            {BUILD_LEDGER_PHASES.map((item) => (
+              <div
+                key={item.code}
+                className="flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center"
+              >
+                <div className="flex items-start gap-4">
+                  <span className="fv-telemetry mt-0.5 shrink-0 rounded border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[11px] text-zinc-300">
+                    {item.code}
                   </span>
+                  <div>
+                    <h3 className="text-sm font-medium text-zinc-100">
+                      {item.scope}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      {item.detail}
+                    </p>
+                  </div>
                 </div>
-              );
-            })}
+                <span className="fv-telemetry inline-flex shrink-0 items-center gap-1.5 self-start rounded-full border border-[#22C55E]/35 bg-[#22C55E]/10 px-2.5 py-0.5 text-[11px] text-[#86EFAC] sm:self-center">
+                  <CheckCircle2 className="h-3 w-3 text-[#22C55E]" />
+                  <span>{item.state}</span>
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </section>
