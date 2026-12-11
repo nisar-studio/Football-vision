@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.analytics import compute_match_analytics
 from app.core.database import get_db
 from app.engine.formations import FORMATIONS_BY_NAME
 from app.engine.scenarios import SCENARIOS_BY_ID, run_rule_vision_scenario
@@ -18,12 +19,20 @@ from app.engine.simulator import (
 )
 from app.models.match_models import (
     Match,
+    MatchAnalytics,
     MatchEventRecord,
     MatchFrameChunk,
     MatchPlayer,
     Team,
 )
 from app.rules.ifab_registry import IfabLawEntry, get_law
+from app.schemas.analytics_schemas import (
+    MatchAnalyticsResponse,
+    PassingNetworksPayload,
+    ShotMapEntry,
+    SpatialHeatmaps,
+    TeamSummaryStats,
+)
 from app.schemas.match_contract import (
     DataSourceType,
     MatchEvent,
@@ -240,6 +249,48 @@ def _record_to_match_event(record: MatchEventRecord) -> MatchEvent:
     )
 
 
+def _analytics_to_orm_row(analytics: MatchAnalyticsResponse) -> MatchAnalytics:
+    """Serialize a strict MatchAnalyticsResponse into a MatchAnalytics ORM row."""
+    return MatchAnalytics(
+        match_id=analytics.match_id,
+        possession_home=analytics.possession_home,
+        possession_away=analytics.possession_away,
+        xg_home=analytics.xg_home,
+        xg_away=analytics.xg_away,
+        total_ticks_analyzed=analytics.total_ticks_analyzed,
+        heatmaps_json=analytics.heatmaps.model_dump(mode="json"),
+        passing_networks_json=analytics.passing_networks.model_dump(mode="json"),
+        shot_map_json=[entry.model_dump(mode="json") for entry in analytics.shot_map],
+        team_stats_json={
+            "home": analytics.home_stats.model_dump(mode="json"),
+            "away": analytics.away_stats.model_dump(mode="json"),
+        },
+        data_source=analytics.data_source.value,
+        computed_at=analytics.computed_at,
+    )
+
+
+def _orm_row_to_analytics(row: MatchAnalytics) -> MatchAnalyticsResponse:
+    """Hydrate a persisted MatchAnalytics ORM row into a MatchAnalyticsResponse."""
+    return MatchAnalyticsResponse(
+        match_id=row.match_id,
+        possession_home=row.possession_home,
+        possession_away=row.possession_away,
+        xg_home=row.xg_home,
+        xg_away=row.xg_away,
+        heatmaps=SpatialHeatmaps.model_validate(row.heatmaps_json),
+        passing_networks=PassingNetworksPayload.model_validate(
+            row.passing_networks_json
+        ),
+        shot_map=[ShotMapEntry.model_validate(item) for item in row.shot_map_json],
+        home_stats=TeamSummaryStats.model_validate(row.team_stats_json["home"]),
+        away_stats=TeamSummaryStats.model_validate(row.team_stats_json["away"]),
+        total_ticks_analyzed=row.total_ticks_analyzed,
+        computed_at=_ensure_utc(row.computed_at),
+        data_source=DataSourceType(row.data_source),
+    )
+
+
 async def _get_or_create_team(
     db: AsyncSession,
     team_id: str,
@@ -379,6 +430,16 @@ async def _persist_simulation_result(
         for event in sim_result.events
     ]
     db.add_all(event_rows)
+
+    analytics = await asyncio.to_thread(
+        compute_match_analytics,
+        match_id=match_id,
+        frames=sim_result.frames,
+        events=sim_result.events,
+        data_source=DataSourceType.SIMULATED,
+        player_names={player.player_id: player.full_name for player in players},
+    )
+    db.add(_analytics_to_orm_row(analytics))
 
     await db.commit()
     return summary
@@ -604,6 +665,69 @@ async def get_match_events(
         data_source=DataSourceType(match_row.data_source),
         events=events,
     )
+
+
+@router.get("/{match_id}/analytics", response_model=MatchAnalyticsResponse)
+async def get_match_analytics(
+    match_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> MatchAnalyticsResponse:
+    """Return tactical analytics for a match, computing and caching lazily if absent."""
+    match_row = (
+        await db.execute(select(Match).where(Match.match_id == match_id))
+    ).scalar_one_or_none()
+    if match_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Match '{match_id}' not found.",
+        )
+
+    existing = (
+        await db.execute(
+            select(MatchAnalytics).where(MatchAnalytics.match_id == match_id)
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return _orm_row_to_analytics(existing)
+
+    player_rows = (
+        await db.execute(select(MatchPlayer).where(MatchPlayer.match_id == match_id))
+    ).scalars().all()
+    player_names = {p.player_id: p.full_name for p in player_rows}
+
+    chunk_rows = (
+        await db.execute(
+            select(MatchFrameChunk)
+            .where(MatchFrameChunk.match_id == match_id)
+            .order_by(MatchFrameChunk.chunk_index.asc())
+        )
+    ).scalars().all()
+    frames = [
+        MatchTickFrame.model_validate(frame)
+        for chunk in chunk_rows
+        for frame in chunk.frames_json
+    ]
+
+    event_rows = (
+        await db.execute(
+            select(MatchEventRecord)
+            .where(MatchEventRecord.match_id == match_id)
+            .order_by(MatchEventRecord.tick.asc(), MatchEventRecord.id.asc())
+        )
+    ).scalars().all()
+    events = [_record_to_match_event(record) for record in event_rows]
+
+    analytics = await asyncio.to_thread(
+        compute_match_analytics,
+        match_id=match_id,
+        frames=frames,
+        events=events,
+        data_source=DataSourceType(match_row.data_source),
+        player_names=player_names,
+    )
+    db.add(_analytics_to_orm_row(analytics))
+    await db.commit()
+    return analytics
 
 
 @router.get(
