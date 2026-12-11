@@ -1,0 +1,36 @@
+[
+  {
+    "team_id": 1001,
+    "team_name": "Fixture Athletic",
+    "lineup": [
+      { "player_id": 101, "player_name": "Lukas Meyer", "player_nickname": null, "jersey_number": 1, "positions": [{ "position": "Goalkeeper", "start_reason": "Starting XI" }] },
+      { "player_id": 102, "player_name": "Mateo Alvarez", "player_nickname": null, "jersey_number": 2, "positions": [{ "position": "Right Back", "start_reason": "Starting XI" }] },
+      { "player_id": 103, "player_name": "Ruben Silva", "player_nickname": null, "jersey_number": 4, "positions": [{ "position": "Right Center Back", "start_reason": "Starting XI" }] },
+      { "player_id": 104, "player_name": "Jonas Lind", "player_nickname": null, "jersey_number": 5, "positions": [{ "position": "Left Center Back", "start_reason": "Starting XI" }] },
+      { "player_id": 105, "player_name": "Theo Bernard", "player_nickname": null, "jersey_number": 3, "positions": [{ "position": "Left Back", "start_reason": "Starting XI" }] },
+      { "player_id": 106, "player_name": "Declan Brooks", "player_nickname": null, "jersey_number": 6, "positions": [{ "position": "Center Defensive Midfield", "start_reason": "Starting XI" }] },
+      { "player_id": 107, "player_name": "Nico Pellegrini", "player_nickname": null, "jersey_number": 8, "positions": [{ "position": "Right Center Midfield", "start_reason": "Starting XI" }] },
+      { "player_id": 108, "player_name": "Sander Bakker", "player_nickname": null, "jersey_number": 10, "positions": [{ "position": "Left Center Midfield", "start_reason": "Starting XI" }] },
+      { "player_id": 109, "player_name": "Kofi Mensah", "player_nickname": null, "jersey_number": 7, "positions": [{ "position": "Right Wing", "start_reason": "Starting XI" }] },
+      { "player_id": 110, "player_name": "Julian Vance", "player_nickname": null, "jersey_number": 9, "positions": [{ "position": "Center Forward", "start_reason": "Starting XI" }] },
+      { "player_id": 111, "player_name": "Enzo Moretti", "player_nickname": null, "jersey_number": 11, "positions": [{ "position": "Left Wing", "start_reason": "Starting XI" }] }
+    ]
+  },
+  {
+    "team_id": 1002,
+    "team_name": "Fixture United",
+    "lineup": [
+      { "player_id": 201, "player_name": "Henrik Solberg", "player_nickname": null, "jersey_number": 1, "positions": [{ "position": "Goalkeeper", "start_reason": "Starting XI" }] },
+      { "player_id": 202, "player_name": "Tariq Haddad", "player_nickname": null, "jersey_number": 2, "positions": [{ "position": "Right Back", "start_reason": "Starting XI" }] },
+      { "player_id": 203, "player_name": "Stefan Kovac", "player_nickname": null, "jersey_number": 4, "positions": [{ "position": "Right Center Back", "start_reason": "Starting XI" }] },
+      { "player_id": 204, "player_name": "Ibrahim Diallo", "player_nickname": null, "jersey_number": 5, "positions": [{ "position": "Left Center Back", "start_reason": "Starting XI" }] },
+      { "player_id": 205, "player_name": "Liam Gallagher", "player_nickname": null, "jersey_number": 3, "positions": [{ "position": "Left Back", "start_reason": "Starting XI" }] },
+      { "player_id": 206, "player_name": "Kenji Takahashi", "player_nickname": null, "jersey_number": 6, "positions": [{ "position": "Right Defensive Midfield", "start_reason": "Starting XI" }] },
+      { "player_id": 207, "player_name": "Tomas Novak", "player_nickname": null, "jersey_number": 8, "positions": [{ "position": "Left Defensive Midfield", "start_reason": "Starting XI" }] },
+      { "player_id": 208, "player_name": "Rafael Costa", "player_nickname": null, "jersey_number": 7, "positions": [{ "position": "Right Attacking Midfield", "start_reason": "Starting XI" }] },
+      { "player_id": 209, "player_name": "Emil Forsberg", "player_nickname": null, "jersey_number": 10, "positions": [{ "position": "Center Attacking Midfield", "start_reason": "Starting XI" }] },
+      { "player_id": 210, "player_name": "Noah Sterling", "player_nickname": null, "jersey_number": 11, "positions": [{ "position": "Left Attacking Midfield", "start_reason": "Starting XI" }] },
+      { "player_id": 211, "player_name": "Diego Morales", "player_nickname": null, "jersey_number": 9, "positions": [{ "position": "Center Forward", "start_reason": "Starting XI" }] }
+    ]
+  }
+]

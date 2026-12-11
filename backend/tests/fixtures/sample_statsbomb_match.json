@@ -1,0 +1,265 @@
+{
+  "match": {
+    "match_id": 9900001,
+    "match_date": "2022-12-18",
+    "kick_off": "15:00:00.000",
+    "competition": {
+      "competition_id": 43,
+      "competition_name": "FIFA World Cup 2022"
+    },
+    "season": {
+      "season_id": 106,
+      "season_name": "2022"
+    },
+    "home_team": {
+      "home_team_id": 1001,
+      "home_team_name": "Fixture Athletic"
+    },
+    "away_team": {
+      "away_team_id": 1002,
+      "away_team_name": "Fixture United"
+    },
+    "home_score": 2,
+    "away_score": 1
+  },
+  "events": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "index": 1,
+      "period": 1,
+      "minute": 0,
+      "second": 0,
+      "type": { "id": 35, "name": "Starting XI" },
+      "team": { "id": 1001, "name": "Fixture Athletic" },
+      "tactics": {
+        "formation": 433,
+        "lineup": [
+          { "player": { "id": 101, "name": "Lukas Meyer" }, "jersey_number": 1, "position": { "id": 1, "name": "Goalkeeper" } },
+          { "player": { "id": 102, "name": "Mateo Alvarez" }, "jersey_number": 2, "position": { "id": 2, "name": "Right Back" } },
+          { "player": { "id": 103, "name": "Ruben Silva" }, "jersey_number": 4, "position": { "id": 3, "name": "Right Center Back" } },
+          { "player": { "id": 104, "name": "Jonas Lind" }, "jersey_number": 5, "position": { "id": 5, "name": "Left Center Back" } },
+          { "player": { "id": 105, "name": "Theo Bernard" }, "jersey_number": 3, "position": { "id": 6, "name": "Left Back" } },
+          { "player": { "id": 106, "name": "Declan Brooks" }, "jersey_number": 6, "position": { "id": 10, "name": "Center Defensive Midfield" } },
+          { "player": { "id": 107, "name": "Nico Pellegrini" }, "jersey_number": 8, "position": { "id": 13, "name": "Right Center Midfield" } },
+          { "player": { "id": 108, "name": "Sander Bakker" }, "jersey_number": 10, "position": { "id": 15, "name": "Left Center Midfield" } },
+          { "player": { "id": 109, "name": "Kofi Mensah" }, "jersey_number": 7, "position": { "id": 17, "name": "Right Wing" } },
+          { "player": { "id": 110, "name": "Julian Vance" }, "jersey_number": 9, "position": { "id": 23, "name": "Center Forward" } },
+          { "player": { "id": 111, "name": "Enzo Moretti" }, "jersey_number": 11, "position": { "id": 21, "name": "Left Wing" } }
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "index": 2,
+      "period": 1,
+      "minute": 0,
+      "second": 0,
+      "type": { "id": 35, "name": "Starting XI" },
+      "team": { "id": 1002, "name": "Fixture United" },
+      "tactics": {
+        "formation": 4231,
+        "lineup": [
+          { "player": { "id": 201, "name": "Henrik Solberg" }, "jersey_number": 1, "position": { "id": 1, "name": "Goalkeeper" } },
+          { "player": { "id": 202, "name": "Tariq Haddad" }, "jersey_number": 2, "position": { "id": 2, "name": "Right Back" } },
+          { "player": { "id": 203, "name": "Stefan Kovac" }, "jersey_number": 4, "position": { "id": 3, "name": "Right Center Back" } },
+          { "player": { "id": 204, "name": "Ibrahim Diallo" }, "jersey_number": 5, "position": { "id": 5, "name": "Left Center Back" } },
+          { "player": { "id": 205, "name": "Liam Gallagher" }, "jersey_number": 3, "position": { "id": 6, "name": "Left Back" } },
+          { "player": { "id": 206, "name": "Kenji Takahashi" }, "jersey_number": 6, "position": { "id": 9, "name": "Right Defensive Midfield" } },
+          { "player": { "id": 207, "name": "Tomas Novak" }, "jersey_number": 8, "position": { "id": 11, "name": "Left Defensive Midfield" } },
+          { "player": { "id": 208, "name": "Rafael Costa" }, "jersey_number": 7, "position": { "id": 18, "name": "Right Attacking Midfield" } },
+          { "player": { "id": 209, "name": "Emil Forsberg" }, "jersey_number": 10, "position": { "id": 19, "name": "Center Attacking Midfield" } },
+          { "player": { "id": 210, "name": "Noah Sterling" }, "jersey_number": 11, "position": { "id": 20, "name": "Left Attacking Midfield" } },
+          { "player": { "id": 211, "name": "Diego Morales" }, "jersey_number": 9, "position": { "id": 23, "name": "Center Forward" } }
+        ]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "index": 3,
+      "period": 1,
+      "minute": 11,
+      "second": 15,
+      "type": { "id": 30, "name": "Pass" },
+      "team": { "id": 1001, "name": "Fixture Athletic" },
+      "player": { "id": 108, "name": "Sander Bakker" },
+      "location": [60.0, 40.0],
+      "pass": {
+        "recipient": { "id": 109, "name": "Kofi Mensah" },
+        "height": { "id": 1, "name": "Ground Pass" },
+        "end_location": [92.0, 62.0]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "index": 4,
+      "period": 1,
+      "minute": 11,
+      "second": 18,
+      "type": { "id": 43, "name": "Carry" },
+      "team": { "id": 1001, "name": "Fixture Athletic" },
+      "player": { "id": 109, "name": "Kofi Mensah" },
+      "location": [92.0, 62.0],
+      "carry": {
+        "end_location": [104.0, 50.0]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "index": 5,
+      "period": 1,
+      "minute": 11,
+      "second": 20,
+      "type": { "id": 30, "name": "Pass" },
+      "team": { "id": 1001, "name": "Fixture Athletic" },
+      "player": { "id": 109, "name": "Kofi Mensah" },
+      "location": [104.0, 50.0],
+      "pass": {
+        "recipient": { "id": 110, "name": "Julian Vance" },
+        "height": { "id": 2, "name": "Low Pass" },
+        "end_location": [108.0, 38.0]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "index": 6,
+      "period": 1,
+      "minute": 11,
+      "second": 22,
+      "type": { "id": 16, "name": "Shot" },
+      "team": { "id": 1001, "name": "Fixture Athletic" },
+      "player": { "id": 110, "name": "Julian Vance" },
+      "location": [108.0, 38.0],
+      "shot": {
+        "statsbomb_xg": 0.42,
+        "end_location": [120.0, 37.5, 1.1],
+        "outcome": { "id": 97, "name": "Goal" }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000014",
+      "index": 7,
+      "period": 1,
+      "minute": 29,
+      "second": 4,
+      "type": { "id": 30, "name": "Pass" },
+      "team": { "id": 1002, "name": "Fixture United" },
+      "player": { "id": 209, "name": "Emil Forsberg" },
+      "location": [78.0, 26.0],
+      "pass": {
+        "recipient": { "id": 211, "name": "Diego Morales" },
+        "height": { "id": 1, "name": "Ground Pass" },
+        "end_location": [105.0, 40.0]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000015",
+      "index": 8,
+      "period": 1,
+      "minute": 29,
+      "second": 6,
+      "type": { "id": 16, "name": "Shot" },
+      "team": { "id": 1002, "name": "Fixture United" },
+      "player": { "id": 211, "name": "Diego Morales" },
+      "location": [105.0, 40.0],
+      "shot": {
+        "statsbomb_xg": 0.24,
+        "end_location": [118.0, 41.0, 1.5],
+        "outcome": { "id": 100, "name": "Saved" }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000016",
+      "index": 9,
+      "period": 1,
+      "minute": 29,
+      "second": 7,
+      "type": { "id": 23, "name": "Goal Keeper" },
+      "team": { "id": 1001, "name": "Fixture Athletic" },
+      "player": { "id": 101, "name": "Lukas Meyer" },
+      "location": [2.0, 39.0],
+      "goalkeeper": {
+        "type": { "id": 33, "name": "Shot Saved" },
+        "end_location": [8.0, 22.0]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "index": 10,
+      "period": 2,
+      "minute": 54,
+      "second": 12,
+      "type": { "id": 30, "name": "Pass" },
+      "team": { "id": 1002, "name": "Fixture United" },
+      "player": { "id": 208, "name": "Rafael Costa" },
+      "location": [90.0, 60.0],
+      "pass": {
+        "recipient": { "id": 211, "name": "Diego Morales" },
+        "height": { "id": 1, "name": "Ground Pass" },
+        "end_location": [110.0, 42.0]
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000018",
+      "index": 11,
+      "period": 2,
+      "minute": 54,
+      "second": 14,
+      "type": { "id": 16, "name": "Shot" },
+      "team": { "id": 1002, "name": "Fixture United" },
+      "player": { "id": 211, "name": "Diego Morales" },
+      "location": [110.0, 42.0],
+      "shot": {
+        "statsbomb_xg": 0.35,
+        "end_location": [120.0, 41.2, 0.7],
+        "outcome": { "id": 97, "name": "Goal" }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000019",
+      "index": 12,
+      "period": 2,
+      "minute": 68,
+      "second": 30,
+      "type": { "id": 30, "name": "Pass" },
+      "team": { "id": 1001, "name": "Fixture Athletic" },
+      "player": { "id": 106, "name": "Declan Brooks" },
+      "location": [76.0, 32.0],
+      "pass": {
+        "height": { "id": 3, "name": "High Pass" },
+        "end_location": [108.0, 18.0],
+        "outcome": { "id": 76, "name": "Pass Offside" }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000020",
+      "index": 13,
+      "period": 2,
+      "minute": 79,
+      "second": 45,
+      "type": { "id": 22, "name": "Foul Committed" },
+      "team": { "id": 1002, "name": "Fixture United" },
+      "player": { "id": 203, "name": "Stefan Kovac" },
+      "location": [12.0, 38.0],
+      "foul_committed": {
+        "penalty": true,
+        "card": { "id": 7, "name": "Yellow Card" }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000021",
+      "index": 14,
+      "period": 2,
+      "minute": 81,
+      "second": 10,
+      "type": { "id": 16, "name": "Shot" },
+      "team": { "id": 1001, "name": "Fixture Athletic" },
+      "player": { "id": 110, "name": "Julian Vance" },
+      "location": [108.0, 40.0],
+      "shot": {
+        "statsbomb_xg": 0.78,
+        "end_location": [120.0, 36.8, 0.9],
+        "outcome": { "id": 97, "name": "Goal" }
+      }
+    }
+  ]
+}

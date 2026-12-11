@@ -2,6 +2,8 @@ import type { AIExplainAPIResponse, AIExplainRequest } from "../types/ai";
 import type { MatchAnalytics } from "../types/analytics";
 import type {
   HealthResponse,
+  DataSourceType,
+  HistoricalCatalogResponse,
   IncidentDetail,
   MatchDetailResponse,
   MatchEventsResponse,
@@ -105,12 +107,44 @@ export async function fetchApiHealth(
 }
 
 export async function listMatches(
+  dataSource?: DataSourceType,
   signal?: AbortSignal
 ): Promise<MatchListResponse> {
+  const query = dataSource
+    ? `?data_source=${encodeURIComponent(dataSource)}`
+    : "";
   return requestJson<MatchListResponse>(
-    "/api/v1/matches",
+    `/api/v1/matches${query}`,
     { method: "GET", signal },
     8000
+  );
+}
+
+export async function getHistoricalCatalog(
+  signal?: AbortSignal
+): Promise<HistoricalCatalogResponse> {
+  return requestJson<HistoricalCatalogResponse>(
+    "/api/v1/historical/statsbomb/catalog",
+    { method: "GET", signal },
+    10000
+  );
+}
+
+export async function importHistoricalMatch(
+  externalMatchId: string,
+  signal?: AbortSignal
+): Promise<MatchSummary> {
+  return requestJson<MatchSummary>(
+    "/api/v1/historical/statsbomb/import",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ external_match_id: externalMatchId }),
+      signal,
+    },
+    90000
   );
 }
 

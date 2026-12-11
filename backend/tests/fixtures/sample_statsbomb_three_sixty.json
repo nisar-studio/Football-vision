@@ -1,0 +1,33 @@
+[
+  {
+    "event_uuid": "00000000-0000-4000-8000-000000000010",
+    "visible_area": [40.0, 80.0, 110.0, 80.0, 115.0, 0.0, 45.0, 0.0],
+    "freeze_frame": [
+      { "teammate": true, "actor": true, "keeper": false, "location": [60.0, 40.0] },
+      { "teammate": true, "actor": false, "keeper": false, "location": [92.0, 62.0] },
+      { "teammate": true, "actor": false, "keeper": false, "location": [90.0, 20.0] },
+      { "teammate": false, "actor": false, "keeper": false, "location": [84.0, 44.0] },
+      { "teammate": false, "actor": false, "keeper": true, "location": [117.0, 40.0] }
+    ]
+  },
+  {
+    "event_uuid": "00000000-0000-4000-8000-000000000013",
+    "visible_area": [80.0, 80.0, 120.0, 80.0, 120.0, 0.0, 80.0, 0.0],
+    "freeze_frame": [
+      { "teammate": true, "actor": true, "keeper": false, "location": [108.0, 38.0] },
+      { "teammate": true, "actor": false, "keeper": false, "location": [104.0, 50.0] },
+      { "teammate": false, "actor": false, "keeper": false, "location": [110.0, 40.0] },
+      { "teammate": false, "actor": false, "keeper": true, "location": [118.0, 39.5] }
+    ]
+  },
+  {
+    "event_uuid": "00000000-0000-4000-8000-000000000018",
+    "visible_area": [80.0, 80.0, 120.0, 80.0, 120.0, 0.0, 80.0, 0.0],
+    "freeze_frame": [
+      { "teammate": true, "actor": true, "keeper": false, "location": [110.0, 42.0] },
+      { "teammate": true, "actor": false, "keeper": false, "location": [96.0, 56.0] },
+      { "teammate": false, "actor": false, "keeper": false, "location": [111.0, 40.0] },
+      { "teammate": false, "actor": false, "keeper": true, "location": [118.5, 40.0] }
+    ]
+  }
+]

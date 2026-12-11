@@ -1,7 +1,11 @@
 import { useMemo } from "react";
-import { Radio } from "lucide-react";
+import { History, Info, Radio } from "lucide-react";
 import { usePlaybackStore } from "../../store/usePlaybackStore";
-import { MatchEventType, TeamSide } from "../../types/matchContract";
+import {
+  DataSourceType,
+  MatchEventType,
+  TeamSide,
+} from "../../types/matchContract";
 
 export function formatMatchClock(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -44,12 +48,10 @@ export function ScoreboardHUD() {
         >
           <span className="h-2 w-2 rounded-full bg-zinc-500" />
           <span className="fv-telemetry text-[11px] uppercase text-zinc-300">
-            NO SIMULATION LOADED
+            NO MATCH LOADED
           </span>
           <span className="text-zinc-600">·</span>
-          <span className="fv-telemetry text-[11px] text-zinc-400">
-            00:00
-          </span>
+          <span className="fv-telemetry text-[11px] text-zinc-400">00:00</span>
         </div>
       </div>
     );
@@ -57,9 +59,12 @@ export function ScoreboardHUD() {
 
   const homeTeam = activeMatchDetail.home_team;
   const awayTeam = activeMatchDetail.away_team;
+  const isHistorical =
+    activeMatchDetail.data_source === DataSourceType.HISTORICAL_RECONSTRUCTED;
+  const isLive = activeMatchDetail.data_source === DataSourceType.LIVE_EVENTS;
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
+    <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-center gap-1.5 px-3">
       <section
         aria-label="Match scoreboard"
         data-testid="scoreboard-hud"
@@ -118,17 +123,53 @@ export function ScoreboardHUD() {
             {formatMatchClock(currentTime)}
           </span>
 
-          <span
-            data-testid="scoreboard-source-badge"
-            className="fv-telemetry inline-flex items-center gap-1.5 rounded-full border border-[#00A3FF]/35 bg-[#00A3FF]/15 px-2.5 py-0.5 text-[10px] font-medium uppercase text-[#7DD3FC]"
-          >
-            <Radio
-              className={`h-3 w-3 text-[#00A3FF] ${isPlaying ? "animate-pulse" : ""}`}
-            />
-            <span>{activeMatchDetail.data_source} ENGINE</span>
-          </span>
+          {isHistorical ? (
+            <span
+              data-testid="scoreboard-source-badge"
+              title="Event-reconstructed 3D visualization (not 25Hz optical tracking) — Data by Hudl StatsBomb Open Data"
+              className="fv-telemetry inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-medium uppercase text-amber-200"
+            >
+              <History
+                className={`h-3 w-3 text-amber-400 ${isPlaying ? "animate-pulse" : ""}`}
+              />
+              <span>HISTORICAL • EVENT-RECONSTRUCTED</span>
+            </span>
+          ) : isLive ? (
+            <span
+              data-testid="scoreboard-source-badge"
+              className="fv-telemetry inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-medium uppercase text-emerald-200"
+            >
+              <Radio
+                className={`h-3 w-3 text-[#22C55E] ${isPlaying ? "animate-pulse" : ""}`}
+              />
+              <span>LIVE EVENTS</span>
+            </span>
+          ) : (
+            <span
+              data-testid="scoreboard-source-badge"
+              className="fv-telemetry inline-flex items-center gap-1.5 rounded-full border border-[#00A3FF]/35 bg-[#00A3FF]/15 px-2.5 py-0.5 text-[10px] font-medium uppercase text-[#7DD3FC]"
+            >
+              <Radio
+                className={`h-3 w-3 text-[#00A3FF] ${isPlaying ? "animate-pulse" : ""}`}
+              />
+              <span>SIMULATED ENGINE</span>
+            </span>
+          )}
         </div>
       </section>
+
+      {isHistorical ? (
+        <div
+          data-testid="historical-attribution-pill"
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-[#0E0E10]/85 px-3 py-0.5 text-[10px] text-amber-100/90 backdrop-blur-md"
+        >
+          <Info className="h-3 w-3 shrink-0 text-amber-400" />
+          <span>
+            Data by <strong className="font-semibold text-white">Hudl StatsBomb</strong>{" "}
+            · Event &amp; 360° freeze-frame reconstruction (not 25Hz optical tracking)
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

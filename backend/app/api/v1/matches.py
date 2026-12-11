@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Sequence
 from datetime import datetime, timezone
 import uuid
 
@@ -8,6 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.adapters.base import (
+    FrameChunkPayload,
+    LineupPlayerPayload,
+    NormalizedTeamPayload,
+)
 from app.analytics import compute_match_analytics
 from app.core.database import get_db
 from app.engine.formations import FORMATIONS_BY_NAME
@@ -299,11 +305,16 @@ async def _get_or_create_team(
     primary_color: str,
     secondary_color: str,
 ) -> Team:
-    """Fetch an existing Team row or insert it into the active session."""
+    """Fetch an existing Team row by ID or unique name, or insert it cleanly."""
     result = await db.execute(select(Team).where(Team.team_id == team_id))
     existing = result.scalar_one_or_none()
     if existing is not None:
         return existing
+
+    by_name = await db.execute(select(Team).where(Team.name == name))
+    existing_by_name = by_name.scalar_one_or_none()
+    if existing_by_name is not None:
+        return existing_by_name
 
     team = Team(
         team_id=team_id,
@@ -317,57 +328,55 @@ async def _get_or_create_team(
     return team
 
 
-async def _persist_simulation_result(
+async def persist_umdc_bundle(
     db: AsyncSession,
-    sim_result: SimulationResult,
-    players: list[SimPlayer],
-    home_formation: str,
-    away_formation: str,
-    seed: int | None,
-    title_override: str | None = None,
+    *,
+    summary: MatchSummary,
+    home_team_info: NormalizedTeamPayload,
+    away_team_info: NormalizedTeamPayload,
+    lineups: Sequence[LineupPlayerPayload],
+    chunks: Sequence[FrameChunkPayload],
+    events: Sequence[MatchEvent],
+    frames: Sequence[MatchTickFrame] | None = None,
+    seed: int | None = None,
 ) -> MatchSummary:
-    """Persist any SimulationResult (free-play or curated scenario) into DB cleanly."""
-    summary = sim_result.summary
-    if title_override:
-        summary = summary.model_copy(update={"title": title_override})
-    summary = summary.model_copy(update={"data_source": DataSourceType.SIMULATED})
+    """Persist any normalized UMDC match bundle plus precomputed analytics."""
     match_id = summary.match_id
+    flat_frames = (
+        list(frames)
+        if frames is not None
+        else [frame for chunk in chunks for frame in chunk.frames]
+    )
 
-    home_slug = home_formation.replace("-", "")
-    away_slug = away_formation.replace("-", "")
     home_team = await _get_or_create_team(
         db=db,
-        team_id=f"home-{home_slug}",
-        name=summary.home_team,
-        short_code="HOM",
-        primary_color="#00A3FF",
-        secondary_color="#0F172A",
+        team_id=home_team_info.team_id,
+        name=home_team_info.name,
+        short_code=home_team_info.short_code,
+        primary_color=home_team_info.primary_color,
+        secondary_color=home_team_info.secondary_color,
     )
     away_team = await _get_or_create_team(
         db=db,
-        team_id=f"away-{away_slug}",
-        name=summary.away_team,
-        short_code="AWY",
-        primary_color="#F4F4F5",
-        secondary_color="#18181B",
+        team_id=away_team_info.team_id,
+        name=away_team_info.name,
+        short_code=away_team_info.short_code,
+        primary_color=away_team_info.primary_color,
+        secondary_color=away_team_info.secondary_color,
     )
 
-    chunk_rows: list[MatchFrameChunk] = []
-    for chunk_index, start_idx in enumerate(
-        range(0, len(sim_result.frames), TICKS_PER_CHUNK)
-    ):
-        slice_frames = sim_result.frames[start_idx : start_idx + TICKS_PER_CHUNK]
-        chunk_rows.append(
-            MatchFrameChunk(
-                match_id=match_id,
-                chunk_index=chunk_index,
-                start_tick=slice_frames[0].tick,
-                end_tick=slice_frames[-1].tick,
-                frame_count=len(slice_frames),
-                data_source=DataSourceType.SIMULATED.value,
-                frames_json=[frame.model_dump(mode="json") for frame in slice_frames],
-            )
+    chunk_rows = [
+        MatchFrameChunk(
+            match_id=match_id,
+            chunk_index=chunk.chunk_index,
+            start_tick=chunk.start_tick,
+            end_tick=chunk.end_tick,
+            frame_count=chunk.frame_count,
+            data_source=chunk.data_source.value,
+            frames_json=[frame.model_dump(mode="json") for frame in chunk.frames],
         )
+        for chunk in chunks
+    ]
 
     match_row = Match(
         match_id=match_id,
@@ -379,8 +388,8 @@ async def _persist_simulation_result(
         away_team_id=away_team.team_id,
         home_team_name=summary.home_team,
         away_team_name=summary.away_team,
-        home_formation=home_formation,
-        away_formation=away_formation,
+        home_formation=home_team_info.formation,
+        away_formation=away_team_info.formation,
         home_score=summary.home_score,
         away_score=summary.away_score,
         status=summary.status.value,
@@ -389,7 +398,7 @@ async def _persist_simulation_result(
         total_frames=summary.total_frames,
         total_chunks=len(chunk_rows),
         seed=seed,
-        data_source=DataSourceType.SIMULATED.value,
+        data_source=summary.data_source.value,
     )
     db.add(match_row)
 
@@ -401,9 +410,9 @@ async def _persist_simulation_result(
             team_side=player.team.value,
             jersey_number=player.jersey_number,
             full_name=player.full_name,
-            position_role=player.role,
+            position_role=player.position_role,
         )
-        for player in players
+        for player in lineups
     ]
     db.add_all(player_rows)
     db.add_all(chunk_rows)
@@ -425,24 +434,96 @@ async def _persist_simulation_result(
             is_key_incident=event.is_key_incident,
             verdict_json=event.verdict.model_dump(mode="json") if event.verdict else None,
             description=event.description,
-            data_source=DataSourceType.SIMULATED.value,
+            data_source=event.data_source.value,
         )
-        for event in sim_result.events
+        for event in events
     ]
     db.add_all(event_rows)
 
     analytics = await asyncio.to_thread(
         compute_match_analytics,
         match_id=match_id,
-        frames=sim_result.frames,
-        events=sim_result.events,
-        data_source=DataSourceType.SIMULATED,
-        player_names={player.player_id: player.full_name for player in players},
+        frames=flat_frames,
+        events=events,
+        data_source=summary.data_source,
+        player_names={player.player_id: player.full_name for player in lineups},
     )
     db.add(_analytics_to_orm_row(analytics))
 
     await db.commit()
     return summary
+
+
+async def _persist_simulation_result(
+    db: AsyncSession,
+    sim_result: SimulationResult,
+    players: list[SimPlayer],
+    home_formation: str,
+    away_formation: str,
+    seed: int | None,
+    title_override: str | None = None,
+) -> MatchSummary:
+    """Persist any SimulationResult (free-play or curated scenario) into DB cleanly."""
+    summary = sim_result.summary
+    if title_override:
+        summary = summary.model_copy(update={"title": title_override})
+    summary = summary.model_copy(update={"data_source": DataSourceType.SIMULATED})
+
+    home_slug = home_formation.replace("-", "")
+    away_slug = away_formation.replace("-", "")
+    home_info = NormalizedTeamPayload(
+        team_id=f"home-{home_slug}",
+        name=summary.home_team,
+        short_code="HOM",
+        primary_color="#00A3FF",
+        secondary_color="#0F172A",
+        formation=home_formation,
+    )
+    away_info = NormalizedTeamPayload(
+        team_id=f"away-{away_slug}",
+        name=summary.away_team,
+        short_code="AWY",
+        primary_color="#F4F4F5",
+        secondary_color="#18181B",
+        formation=away_formation,
+    )
+    chunks = [
+        FrameChunkPayload(
+            chunk_index=chunk_index,
+            start_tick=slice_frames[0].tick,
+            end_tick=slice_frames[-1].tick,
+            frame_count=len(slice_frames),
+            data_source=DataSourceType.SIMULATED,
+            frames=slice_frames,
+        )
+        for chunk_index, start_idx in enumerate(
+            range(0, len(sim_result.frames), TICKS_PER_CHUNK)
+        )
+        for slice_frames in [sim_result.frames[start_idx : start_idx + TICKS_PER_CHUNK]]
+    ]
+    lineups = [
+        LineupPlayerPayload(
+            player_id=player.player_id,
+            team_id=home_info.team_id if player.team == TeamSide.HOME else away_info.team_id,
+            team=player.team,
+            jersey_number=player.jersey_number,
+            full_name=player.full_name,
+            position_role=player.role,
+        )
+        for player in players
+    ]
+
+    return await persist_umdc_bundle(
+        db=db,
+        summary=summary,
+        home_team_info=home_info,
+        away_team_info=away_info,
+        lineups=lineups,
+        chunks=chunks,
+        events=sim_result.events,
+        frames=sim_result.frames,
+        seed=seed,
+    )
 
 
 @router.post(
@@ -511,12 +592,15 @@ async def run_scenario_endpoint(
 
 @router.get("", response_model=MatchListResponse)
 async def list_matches(
+    data_source: DataSourceType | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> MatchListResponse:
-    """Return all persisted Football Vision matches ordered newest first."""
-    result = await db.execute(
-        select(Match).order_by(Match.created_at.desc(), Match.match_id.desc())
-    )
+    """Return persisted Football Vision matches ordered newest first."""
+    stmt = select(Match)
+    if data_source is not None:
+        stmt = stmt.where(Match.data_source == data_source.value)
+    stmt = stmt.order_by(Match.created_at.desc(), Match.match_id.desc())
+    result = await db.execute(stmt)
     rows = result.scalars().all()
     summaries = [_to_match_summary(row) for row in rows]
     return MatchListResponse(matches=summaries, total=len(summaries))

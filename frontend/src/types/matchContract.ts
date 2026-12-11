@@ -297,6 +297,37 @@ export interface RuleVerdictDetail {
   key_metrics: Record<string, number | string | boolean>;
 }
 
+export interface HistoricalCatalogItem {
+  external_match_id: string;
+  title: string;
+  competition: string;
+  season: string;
+  match_date: string;
+  home_team: string;
+  away_team: string;
+  home_short_code: string;
+  away_short_code: string;
+  expected_home_score: number;
+  expected_away_score: number;
+  has_360: boolean;
+  already_imported: boolean;
+  imported_match_id: string | null;
+  provider: string;
+  description: string;
+}
+
+export interface HistoricalCatalogResponse {
+  provider: string;
+  attribution_required: boolean;
+  attribution_note: string;
+  matches: HistoricalCatalogItem[];
+  total: number;
+}
+
+export interface ImportHistoricalMatchRequest {
+  external_match_id: string;
+}
+
 export interface IncidentDetail {
   match_id: string;
   event: MatchEvent;

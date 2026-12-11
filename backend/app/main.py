@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.api.v1 import ai_router, matches_router, rules_router
+from app.api.v1 import ai_router, historical_router, matches_router, rules_router
 from app.core.config import settings
 from app.core.database import dispose_db, init_db
 from app.core.rate_limit import limiter
@@ -60,6 +60,7 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(matches_router, prefix=settings.api_v1_prefix)
+    application.include_router(historical_router, prefix=settings.api_v1_prefix)
     application.include_router(rules_router, prefix=settings.api_v1_prefix)
     application.include_router(ai_router, prefix=settings.api_v1_prefix)
 

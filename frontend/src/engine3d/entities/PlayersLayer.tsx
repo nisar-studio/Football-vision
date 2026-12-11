@@ -14,7 +14,7 @@ import {
   usePlaybackStore,
 } from "../../store/usePlaybackStore";
 import { useUIStore } from "../../store/useUIStore";
-import { AnimationState } from "../../types/matchContract";
+import { AnimationState, TeamSide } from "../../types/matchContract";
 import {
   FSMAnimationState,
   PlayerAnimationController,
@@ -44,9 +44,9 @@ export interface PlayersLayerProps {
 
 function mapContractStateToFsm(
   contractState: AnimationState,
-  jerseyNumber: number
+  isGoalkeeper: boolean
 ): FSMAnimationState {
-  if (contractState === AnimationState.IDLE && jerseyNumber === 1) {
+  if (contractState === AnimationState.IDLE && isGoalkeeper) {
     return FSMAnimationState.GK_READY;
   }
   return contractState;
@@ -67,6 +67,49 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     const testPlayerId = usePlaybackStore((state) => state.testPlayerId);
     const testAnimState = usePlaybackStore((state) => state.testAnimState);
     const activeMatchId = usePlaybackStore((state) => state.activeMatchId);
+    const activeMatchDetail = usePlaybackStore(
+      (state) => state.activeMatchDetail
+    );
+
+    const activeSquad = useMemo<FormationPlayerSpec[]>(() => {
+      if (!activeMatchDetail || activeMatchDetail.players.length === 0) {
+        return STARTING_TWENTY_TWO;
+      }
+      const fallbackHome = STARTING_TWENTY_TWO.filter(
+        (p) => p.team === TeamSide.HOME
+      );
+      const fallbackAway = STARTING_TWENTY_TWO.filter(
+        (p) => p.team === TeamSide.AWAY
+      );
+      let homeIdx = 0;
+      let awayIdx = 0;
+      return activeMatchDetail.players.map((p) => {
+        const isHome = p.team === TeamSide.HOME;
+        const pool = isHome ? fallbackHome : fallbackAway;
+        const idx = isHome ? homeIdx++ : awayIdx++;
+        const fallback = pool[Math.min(idx, pool.length - 1)];
+        return {
+          id: p.player_id,
+          team: p.team,
+          jerseyNumber: p.jersey_number,
+          fullName: p.full_name,
+          positionCode: p.position_role,
+          x: fallback.x,
+          z: fallback.z,
+          yaw: fallback.yaw,
+        };
+      });
+    }, [activeMatchDetail]);
+
+    const gkPlayerIds = useMemo(() => {
+      const ids = new Set<string>();
+      for (const p of activeSquad) {
+        if (p.positionCode === "GK") {
+          ids.add(p.id);
+        }
+      }
+      return ids;
+    }, [activeSquad]);
 
     const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
     const hoveredPlayerId = useUIStore((state) => state.hoveredPlayerId);
@@ -98,7 +141,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     useEffect(() => {
       if (activeMatchId) return;
 
-      STARTING_TWENTY_TWO.forEach((p) => {
+      activeSquad.forEach((p) => {
         const group = playerGroupsRef.current.get(p.id);
         if (group) {
           group.position.set(p.x, 0, p.z);
@@ -125,7 +168,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           animController.setPlayerState(p.id, defaultState, 0);
         }
       });
-    }, [activeMatchId, animTestMode, testPlayerId, testAnimState, animController]);
+    }, [activeMatchId, activeSquad, animTestMode, testPlayerId, testAnimState, animController]);
 
     // Centralized 60Hz interpolation application, skeletal/procedural animation & selection halo
     useFrame((state, delta) => {
@@ -143,7 +186,10 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           }
           animController.setPlayerState(
             pf.playerId,
-            mapContractStateToFsm(pf.animationState, pf.jerseyNumber),
+            mapContractStateToFsm(
+              pf.animationState,
+              gkPlayerIds.has(pf.playerId) || pf.jerseyNumber === 1
+            ),
             pf.speed
           );
         });
@@ -249,7 +295,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
 
     return (
       <group name="players-layer">
-        {STARTING_TWENTY_TWO.map((player) => (
+        {activeSquad.map((player) => (
           <PlayerModel
             key={player.id}
             player={player}
