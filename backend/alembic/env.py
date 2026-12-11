@@ -4,10 +4,9 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import Settings
-from app.core.database import Base
+from app.core.database import Base, create_async_engine_from_url, normalize_async_database_url
 import app.models.match_models  # noqa: F401  # Ensure all models register with Base.metadata
 
 config = context.config
@@ -19,9 +18,10 @@ target_metadata = Base.metadata
 
 
 def _get_database_url() -> str:
-    """Resolve database URL from runtime environment / .env via Settings."""
+    """Resolve normalized database URL from runtime environment / .env via Settings."""
     runtime_settings = Settings()
-    return runtime_settings.database_url
+    normalized_url, _ = normalize_async_database_url(runtime_settings.database_url)
+    return normalized_url
 
 
 def run_migrations_offline() -> None:
@@ -53,14 +53,8 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     """Create an async engine and run pending Alembic migrations."""
-    section = dict(config.get_section(config.config_ini_section, {}))
-    section["sqlalchemy.url"] = _get_database_url()
-
-    connectable = async_engine_from_config(
-        section,
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    runtime_settings = Settings()
+    connectable = create_async_engine_from_url(runtime_settings.database_url)
 
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)

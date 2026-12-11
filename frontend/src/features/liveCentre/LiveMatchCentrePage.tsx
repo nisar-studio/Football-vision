@@ -441,7 +441,7 @@ export function LiveMatchCentrePage() {
                 Enable Live Match Events in backend/.env
               </p>
               <pre className="fv-telemetry overflow-x-auto text-[11px] leading-relaxed text-[#7DD3FC]">
-                {`LIVE_DATA_PROVIDER=api_football\nAPI_FOOTBALL_KEY=your_api_football_free_key\nLIVE_CACHE_TTL_SECONDS=60`}
+                {`LIVE_DATA_PROVIDER=api_football\nLIVE_CACHE_TTL_SECONDS=60\n# Attach your free API-Football provider key in backend/.env`}
               </pre>
             </div>
           </div>
