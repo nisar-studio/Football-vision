@@ -15,14 +15,25 @@ import {
   GraphicsQuality,
   playbackClockRef,
   usePlaybackStore,
-
 } from "../store/usePlaybackStore";
-import { SHARED_INTERPOLATED_FRAME, frameBuffer, sampleInterpolatedFrame } from "../store/frameBuffer";
-
+import {
+  SHARED_INTERPOLATED_FRAME,
+  frameBuffer,
+  sampleInterpolatedFrame,
+} from "../store/frameBuffer";
+import { getMatchAnalytics } from "../services/apiClient";
 import { useUIStore } from "../store/useUIStore";
-import { CAMERA_POSES, CameraDirector, type CameraDirectorHandle } from "./camera/CameraDirector";
+import {
+  CAMERA_POSES,
+  CameraDirector,
+  type CameraDirectorHandle,
+} from "./camera/CameraDirector";
 import { FoulMarker } from "./overlays/FoulMarker";
+import { HeatmapOverlay } from "./overlays/HeatmapOverlay";
+import { MovementTrails } from "./overlays/MovementTrails";
 import { OffsidePlane } from "./overlays/OffsidePlane";
+import { PassingNetwork } from "./overlays/PassingNetwork";
+import { ShotMapOverlay } from "./overlays/ShotMapOverlay";
 import type { FSMAnimationState } from "./entities/animationFSM";
 import { BallMesh } from "./entities/BallMesh";
 import {
@@ -190,9 +201,39 @@ export function ArenaCanvas({
 }: ArenaCanvasProps) {
   const graphicsQuality = usePlaybackStore((state) => state.graphicsQuality);
   const showJerseyBadges = usePlaybackStore((state) => state.showJerseyBadges);
+  const activeMatchId = usePlaybackStore((state) => state.activeMatchId);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
+  const tacticalOverlays = useUIStore((state) => state.tacticalOverlays);
+  const setMatchAnalytics = useUIStore((state) => state.setMatchAnalytics);
   const playersLayerRef = useRef<PlayersLayerHandle | null>(null);
   const cameraDirectorRef = useRef<CameraDirectorHandle | null>(null);
+
+  useEffect(() => {
+    if (!activeMatchId) {
+      setMatchAnalytics(null);
+      return;
+    }
+    if (useUIStore.getState().matchAnalytics?.match_id === activeMatchId) {
+      return;
+    }
+
+    setMatchAnalytics(null);
+    const controller = new AbortController();
+    void getMatchAnalytics(activeMatchId, controller.signal)
+      .then((analytics) => {
+        if (
+          !controller.signal.aborted &&
+          usePlaybackStore.getState().activeMatchId === activeMatchId
+        ) {
+          setMatchAnalytics(analytics);
+        }
+      })
+      .catch(() => {
+        // Defer cleanly if analytics request aborts or backend is temporarily unreachable.
+      });
+
+    return () => controller.abort();
+  }, [activeMatchId, setMatchAnalytics]);
 
   const maxDprForQuality =
     graphicsQuality === GraphicsQuality.HIGH
@@ -294,12 +335,16 @@ export function ArenaCanvas({
           </group>
           <StadiumShell />
           <PlaybackCoordinator />
+
+          {tacticalOverlays.heatmap ? <HeatmapOverlay /> : null}
+          {tacticalOverlays.passingNetwork ? <PassingNetwork /> : null}
+          {tacticalOverlays.movementTrails ? <MovementTrails /> : null}
+          {tacticalOverlays.shotMap ? <ShotMapOverlay /> : null}
+
           <PlayersLayer
             ref={playersLayerRef}
             showJerseyBadges={showJerseyBadges}
           />
-
-
 
           <BallMesh />
           <OffsidePlane />
