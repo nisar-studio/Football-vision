@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, ArrowLeft, Camera, Radar, Tag } from "lucide-react";
+import { Activity, ArrowLeft, Camera, Radar, Sparkles, Tag } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   ArenaCanvas,
@@ -12,6 +12,7 @@ import { PlayerInspectorCard } from "../features/arena/PlayerInspectorCard";
 import { ScoreboardHUD } from "../features/arena/ScoreboardHUD";
 import { IncidentReplayHUD } from "../features/ruleVision/IncidentReplayHUD";
 import { ScenarioLauncher } from "../features/ruleVision/ScenarioLauncher";
+import { AIAnalystDrawer } from "../features/aiAnalyst/AIAnalystDrawer";
 import { TacticalPanel } from "../features/tacticalVision/TacticalPanel";
 import {
   CameraPreset,
@@ -61,7 +62,10 @@ export function ArenaPage() {
   const tacticalOverlays = useUIStore((state) => state.tacticalOverlays);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
   const setActiveIncident = useUIStore((state) => state.setActiveIncident);
+  const aiDrawerOpen = useUIStore((state) => state.aiDrawerOpen);
   const toggleTacticalPanel = useUIStore((state) => state.toggleTacticalPanel);
+  const toggleAiDrawer = useUIStore((state) => state.toggleAiDrawer);
+  const setAiDrawerOpen = useUIStore((state) => state.setAiDrawerOpen);
   const setTacticalPanelOpen = useUIStore(
     (state) => state.setTacticalPanelOpen
   );
@@ -108,6 +112,7 @@ export function ArenaPage() {
       selectPlayer(null);
       setActiveIncident(null);
       setTacticalPanelOpen(false);
+      setAiDrawerOpen(false);
     };
   }, [
     fetchMatchesList,
@@ -116,6 +121,7 @@ export function ArenaPage() {
     setActiveIncident,
     setIsPlaying,
     setTacticalPanelOpen,
+    setAiDrawerOpen,
   ]);
 
   const [telemetry, setTelemetry] = useState<{
@@ -137,7 +143,7 @@ export function ArenaPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 6 · Tactical Vision
+            Route: /arena · Phase 7 · AI Analyst
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -165,6 +171,21 @@ export function ArenaPage() {
                 {activeOverlayCount}
               </span>
             ) : null}
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={aiDrawerOpen}
+            data-testid="ai-analyst-toggle"
+            onClick={toggleAiDrawer}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-medium transition-colors ${
+              aiDrawerOpen
+                ? "border-[#00A3FF]/50 bg-[#00A3FF]/20 text-white"
+                : "border-white/12 bg-[#0E0E10] text-zinc-200 hover:border-[#00A3FF]/40 hover:text-white"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#00A3FF]" />
+            <span>AI Analyst</span>
           </button>
 
           <span
@@ -325,7 +346,7 @@ export function ArenaPage() {
         <IncidentReplayHUD />
 
         {/* Top-right Orbit hint when inspector & Tactical drawer are both closed */}
-        {!selectedPlayerId && !tacticalPanelOpen ? (
+        {!selectedPlayerId && !tacticalPanelOpen && !aiDrawerOpen ? (
           <div className="pointer-events-none absolute right-3 top-3 hidden xl:block">
             <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-400">
               ORBIT · ZOOM · CLICK PLAYER
@@ -338,6 +359,9 @@ export function ArenaPage() {
 
         {/* Right Tactical Vision Drawer */}
         <TacticalPanel />
+
+        {/* Right AI Football Analyst Drawer */}
+        <AIAnalystDrawer />
 
         {/* Bottom Floating Dock: Camera Presets + Match Playback Timeline Bar */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">

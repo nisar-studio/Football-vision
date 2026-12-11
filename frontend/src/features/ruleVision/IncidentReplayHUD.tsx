@@ -6,6 +6,7 @@ import {
   PauseCircle,
   Play,
   ShieldAlert,
+  Sparkles,
   X,
 } from "lucide-react";
 import { frameBuffer } from "../../store/frameBuffer";
@@ -50,6 +51,7 @@ export function IncidentReplayHUD() {
   const showRuleOverlays = useUIStore((state) => state.showRuleOverlays);
   const toggleRuleOverlays = useUIStore((state) => state.toggleRuleOverlays);
   const setShowRuleOverlays = useUIStore((state) => state.setShowRuleOverlays);
+  const isAiLoading = useUIStore((state) => state.isAiLoading);
 
   const activeMatchDetail = usePlaybackStore(
     (state) => state.activeMatchDetail
@@ -58,6 +60,7 @@ export function IncidentReplayHUD() {
   const setIsPlaying = usePlaybackStore((state) => state.setIsPlaying);
   const setPlaybackSpeed = usePlaybackStore((state) => state.setPlaybackSpeed);
   const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
+  const explainWithAI = usePlaybackStore((state) => state.explainWithAI);
 
   if (!activeIncident) {
     return null;
@@ -87,6 +90,13 @@ export function IncidentReplayHUD() {
     setPlaybackSpeed(0.25);
     seekTo(rw.start_tick / hz);
     setIsPlaying(true);
+  };
+
+  const handleExplainWithAI = () => {
+    void explainWithAI("Why was this decision given?", {
+      eventId: event.event_id,
+      tick: freezeTick,
+    });
   };
 
   const handleVarFocus = () => {
@@ -302,6 +312,21 @@ export function IncidentReplayHUD() {
           </button>
         </div>
       </div>
+
+      <button
+        type="button"
+        disabled={isAiLoading}
+        data-testid="incident-explain-ai-btn"
+        onClick={handleExplainWithAI}
+        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-2 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-500/25 hover:text-white disabled:opacity-55"
+      >
+        <Sparkles className="h-3.5 w-3.5 text-[#00A3FF]" />
+        <span>
+          {isAiLoading
+            ? "Opening AI Analyst..."
+            : "Explain Decision with AI"}
+        </span>
+      </button>
 
       {/* Official IFAB Law Citation Cards */}
       {laws.length > 0 ? (
