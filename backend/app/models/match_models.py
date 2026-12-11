@@ -109,6 +109,11 @@ class Match(Base):
         cascade="all, delete-orphan",
         order_by="(MatchEventRecord.tick, MatchEventRecord.id)",
     )
+    analytics: Mapped["MatchAnalytics | None"] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
 
 
 class MatchPlayer(Base):
@@ -205,3 +210,45 @@ class MatchEventRecord(Base):
     )
 
     match: Mapped["Match"] = relationship(back_populates="events")
+
+
+class MatchAnalytics(Base):
+    """Persisted deterministic tactical analytics computed from UMDC frames and events."""
+
+    __tablename__ = "match_analytics"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[str] = mapped_column(
+        String(96),
+        ForeignKey("matches.match_id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    possession_home: Mapped[float] = mapped_column(Float, nullable=False)
+    possession_away: Mapped[float] = mapped_column(Float, nullable=False)
+    xg_home: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    xg_away: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_ticks_analyzed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    heatmaps_json: Mapped[dict[str, Any]] = mapped_column(JSONPayload, nullable=False)
+    passing_networks_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONPayload, nullable=False
+    )
+    shot_map_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONPayload, nullable=False
+    )
+    team_stats_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONPayload, nullable=False
+    )
+    data_source: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=DataSourceType.SIMULATED.value,
+    )
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    match: Mapped["Match"] = relationship(back_populates="analytics")

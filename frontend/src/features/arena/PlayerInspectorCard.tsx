@@ -15,9 +15,8 @@ export function PlayerInspectorCard({
 }: PlayerInspectorCardProps) {
   const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
+  const tacticalPanelOpen = useUIStore((state) => state.tacticalPanelOpen);
   const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
-
-
   const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
   const activeMatchDetail = usePlaybackStore((state) => state.activeMatchDetail);
 
@@ -68,11 +67,16 @@ export function PlayerInspectorCard({
         ? "GK_READY"
         : "IDLE";
 
+  // Dock safely beside TacticalPanel on wide desktop and auto-collapse below xl
+  const layoutClass = tacticalPanelOpen
+    ? "hidden xl:block xl:right-[364px] xl:top-16 w-64"
+    : "right-4 top-16 w-72";
+
   return (
     <aside
       aria-label="Player inspector"
       data-testid="player-inspector-card"
-      className="pointer-events-auto absolute right-4 top-16 z-20 w-72 rounded-xl border border-white/12 bg-[#0E0E10]/85 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+      className={`pointer-events-auto absolute z-20 rounded-xl border border-white/12 bg-[#0E0E10]/85 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.65)] backdrop-blur-xl ${layoutClass}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">

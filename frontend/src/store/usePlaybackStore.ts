@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { FSMAnimationState } from "../engine3d/entities/animationFSM";
 import {
   getIncidentDetail,
+  getMatchAnalytics,
   getMatchDetail,
   getMatchEvents,
   getMatchFrames,
@@ -235,9 +236,12 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     const controller = new AbortController();
     activeLoadAbortController = controller;
 
+    const uiStore = useUIStore.getState();
     if (!preserveIncident) {
-      useUIStore.getState().setActiveIncident(null);
+      uiStore.setActiveIncident(null);
     }
+    uiStore.setMatchAnalytics(null);
+    uiStore.setAnalyticsLoading(true);
 
     set({
       isLoadingMatch: true,
@@ -245,6 +249,19 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       isPlaying: false,
       animTestMode: false,
     });
+
+    // Load deterministic tactical analytics concurrently in background without blocking playback start
+    void getMatchAnalytics(matchId, controller.signal)
+      .then((analytics) => {
+        if (!controller.signal.aborted) {
+          useUIStore.getState().setMatchAnalytics(analytics);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          useUIStore.getState().setAnalyticsLoading(false);
+        }
+      });
 
     try {
       const [detail, eventsRes] = await Promise.all([
@@ -313,6 +330,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       }
     } catch (error) {
       if (controller.signal.aborted) return;
+      useUIStore.getState().setAnalyticsLoading(false);
       const message =
         error instanceof Error
           ? error.message

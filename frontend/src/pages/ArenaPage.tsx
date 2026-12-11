@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, ArrowLeft, Camera, Tag } from "lucide-react";
+import { Activity, ArrowLeft, Camera, Radar, Tag } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   ArenaCanvas,
@@ -12,6 +12,7 @@ import { PlayerInspectorCard } from "../features/arena/PlayerInspectorCard";
 import { ScoreboardHUD } from "../features/arena/ScoreboardHUD";
 import { IncidentReplayHUD } from "../features/ruleVision/IncidentReplayHUD";
 import { ScenarioLauncher } from "../features/ruleVision/ScenarioLauncher";
+import { TacticalPanel } from "../features/tacticalVision/TacticalPanel";
 import {
   CameraPreset,
   GraphicsQuality,
@@ -56,8 +57,14 @@ export function ArenaPage() {
   const apiHealth = useUIStore((state) => state.apiHealth);
   const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
   const activeIncident = useUIStore((state) => state.activeIncident);
+  const tacticalPanelOpen = useUIStore((state) => state.tacticalPanelOpen);
+  const tacticalOverlays = useUIStore((state) => state.tacticalOverlays);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
   const setActiveIncident = useUIStore((state) => state.setActiveIncident);
+  const toggleTacticalPanel = useUIStore((state) => state.toggleTacticalPanel);
+  const setTacticalPanelOpen = useUIStore(
+    (state) => state.setTacticalPanelOpen
+  );
 
   const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
   const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
@@ -100,8 +107,16 @@ export function ArenaPage() {
       setIsPlaying(false);
       selectPlayer(null);
       setActiveIncident(null);
+      setTacticalPanelOpen(false);
     };
-  }, [fetchMatchesList, loadMatch, selectPlayer, setActiveIncident, setIsPlaying]);
+  }, [
+    fetchMatchesList,
+    loadMatch,
+    selectPlayer,
+    setActiveIncident,
+    setIsPlaying,
+    setTacticalPanelOpen,
+  ]);
 
   const [telemetry, setTelemetry] = useState<{
     fps: number | null;
@@ -111,12 +126,18 @@ export function ArenaPage() {
   const [selectedTelemetry, setSelectedTelemetry] =
     useState<SelectedPlayerTelemetry | null>(null);
 
+  const activeOverlayCount =
+    Number(tacticalOverlays.heatmap) +
+    Number(tacticalOverlays.passingNetwork) +
+    Number(tacticalOverlays.movementTrails) +
+    Number(tacticalOverlays.shotMap);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 5 · Rule Vision
+            Route: /arena · Phase 6 · Tactical Vision
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -125,6 +146,26 @@ export function ArenaPage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <ScenarioLauncher />
+
+          <button
+            type="button"
+            aria-expanded={tacticalPanelOpen}
+            data-testid="tactical-vision-toggle"
+            onClick={toggleTacticalPanel}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11px] font-medium transition-colors ${
+              tacticalPanelOpen || activeOverlayCount > 0
+                ? "border-[#00A3FF]/50 bg-[#00A3FF]/20 text-white"
+                : "border-white/12 bg-[#0E0E10] text-zinc-200 hover:border-[#00A3FF]/40 hover:text-white"
+            }`}
+          >
+            <Radar className="h-3.5 w-3.5 text-[#00A3FF]" />
+            <span>Tactical Vision</span>
+            {activeOverlayCount > 0 ? (
+              <span className="fv-telemetry rounded-full bg-[#00A3FF]/30 px-1.5 py-0.5 text-[10px] text-[#7DD3FC]">
+                {activeOverlayCount}
+              </span>
+            ) : null}
+          </button>
 
           <span
             data-testid="arena-fps-badge"
@@ -283,8 +324,8 @@ export function ArenaPage() {
         {/* Left Rule Vision Incident Replay HUD (when activeIncident is set) */}
         <IncidentReplayHUD />
 
-        {/* Top-right Orbit hint when inspector is closed (wide screens only) */}
-        {!selectedPlayerId ? (
+        {/* Top-right Orbit hint when inspector & Tactical drawer are both closed */}
+        {!selectedPlayerId && !tacticalPanelOpen ? (
           <div className="pointer-events-none absolute right-3 top-3 hidden xl:block">
             <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-400">
               ORBIT · ZOOM · CLICK PLAYER
@@ -292,8 +333,11 @@ export function ArenaPage() {
           </div>
         ) : null}
 
-        {/* Floating Player Inspector Card (top-right when player is selected) */}
+        {/* Floating Player Inspector Card (docks cleanly next to TacticalPanel when both open) */}
         <PlayerInspectorCard liveTelemetry={selectedTelemetry} />
+
+        {/* Right Tactical Vision Drawer */}
+        <TacticalPanel />
 
         {/* Bottom Floating Dock: Camera Presets + Match Playback Timeline Bar */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">

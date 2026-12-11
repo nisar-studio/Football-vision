@@ -1,3 +1,4 @@
+import type { MatchAnalytics } from "../types/analytics";
 import type {
   HealthResponse,
   IncidentDetail,
@@ -156,6 +157,17 @@ export async function getMatchEvents(
     `/api/v1/matches/${encodeURIComponent(id)}/events`,
     { method: "GET", signal },
     10000
+  );
+}
+
+export async function getMatchAnalytics(
+  matchId: string,
+  signal?: AbortSignal
+): Promise<MatchAnalytics> {
+  return requestJson<MatchAnalytics>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/analytics`,
+    { method: "GET", signal },
+    15000
   );
 }
 
