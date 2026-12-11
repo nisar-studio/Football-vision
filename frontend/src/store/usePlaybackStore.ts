@@ -1,19 +1,25 @@
 import { create } from "zustand";
 import { FSMAnimationState } from "../engine3d/entities/animationFSM";
 import {
+  getIncidentDetail,
   getMatchDetail,
   getMatchEvents,
   getMatchFrames,
+  getRulesCatalog,
   listMatches,
+  runScenario,
   simulateMatch,
 } from "../services/apiClient";
 import type {
+  IncidentDetail,
   MatchDetailResponse,
   MatchEvent,
   MatchSummary,
+  RulesCatalogResponse,
   SimulateMatchRequest,
 } from "../types/matchContract";
 import { frameBuffer, sampleInterpolatedFrame } from "./frameBuffer";
+import { useUIStore } from "./useUIStore";
 
 export const CameraPreset = {
   INTRO: "INTRO",
@@ -76,6 +82,12 @@ interface PlaybackState {
   isSimulating: boolean;
   playbackError: string | null;
 
+  // Rule Vision catalog & scenario launcher state
+  rulesCatalog: RulesCatalogResponse | null;
+  isLoadingRules: boolean;
+  activeScenarioLoadingId: string | null;
+  rulesError: string | null;
+
   // Camera & test actions
   setCameraPreset: (preset: CameraPreset) => void;
   setActivePresetLabel: (preset: CameraPreset) => void;
@@ -94,10 +106,20 @@ interface PlaybackState {
   syncCurrentTimeFromClock: (seconds: number) => void;
   clearPlaybackError: () => void;
   fetchMatchesList: () => Promise<MatchSummary[]>;
-  loadMatch: (matchId: string) => Promise<void>;
+  loadMatch: (
+    matchId: string,
+    options?: { autoPlay?: boolean; preserveIncident?: boolean }
+  ) => Promise<void>;
   runNewSimulation: (
     params?: SimulateMatchRequest
   ) => Promise<MatchSummary | null>;
+  fetchRulesCatalog: () => Promise<RulesCatalogResponse | null>;
+  inspectIncident: (
+    matchId: string,
+    eventId: string,
+    options?: { freezeAtKeyFrame?: boolean }
+  ) => Promise<IncidentDetail | null>;
+  launchRuleScenario: (scenarioId: string) => Promise<MatchSummary | null>;
 }
 
 export const usePlaybackStore = create<PlaybackState>((set, get) => ({
@@ -122,6 +144,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   isLoadingMatch: false,
   isSimulating: false,
   playbackError: null,
+
+  rulesCatalog: null,
+  isLoadingRules: false,
+  activeScenarioLoadingId: null,
+  rulesError: null,
 
   setCameraPreset: (cameraPreset) =>
     set((state) => ({
@@ -157,7 +184,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     const { activeMatchId, isPlaying, durationSeconds } = get();
     if (!activeMatchId) return;
 
-    if (!isPlaying && durationSeconds > 0 && playbackClockRef.current >= durationSeconds - 0.05) {
+    if (
+      !isPlaying &&
+      durationSeconds > 0 &&
+      playbackClockRef.current >= durationSeconds - 0.05
+    ) {
       playbackClockRef.current = 0;
       playbackClockRef.seekVersion += 1;
       sampleInterpolatedFrame(0);
@@ -198,10 +229,15 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     }
   },
 
-  loadMatch: async (matchId) => {
+  loadMatch: async (matchId, options = {}) => {
+    const { autoPlay = true, preserveIncident = false } = options;
     activeLoadAbortController?.abort();
     const controller = new AbortController();
     activeLoadAbortController = controller;
+
+    if (!preserveIncident) {
+      useUIStore.getState().setActiveIncident(null);
+    }
 
     set({
       isLoadingMatch: true,
@@ -250,7 +286,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         loadedChunksCount: frameBuffer.getLoadedChunkCount(),
         totalChunks: detail.total_chunks,
         isLoadingMatch: false,
-        isPlaying: detail.total_chunks > 0,
+        isPlaying: autoPlay && detail.total_chunks > 0,
         playbackError: null,
       });
 
@@ -297,7 +333,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
     try {
       const existingCount = get().matchList.length;
-      const seed = params?.seed ?? (existingCount === 0 ? 42 : 42 + existingCount * 17);
+      const seed =
+        params?.seed ?? (existingCount === 0 ? 42 : 42 + existingCount * 17);
       const summary = await simulateMatch({
         seed,
         duration_seconds: params?.duration_seconds ?? 120,
@@ -308,6 +345,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
       set((state) => ({
         isSimulating: false,
+        playbackSpeed: 1,
         matchList: [
           summary,
           ...state.matchList.filter((m) => m.match_id !== summary.match_id),
@@ -323,6 +361,119 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
           : "Failed to run backend match simulation.";
       set({
         isSimulating: false,
+        playbackError: message,
+      });
+      return null;
+    }
+  },
+
+  fetchRulesCatalog: async () => {
+    const existing = get().rulesCatalog;
+    if (existing) return existing;
+
+    set({ isLoadingRules: true, rulesError: null });
+    try {
+      const catalog = await getRulesCatalog();
+      set({ rulesCatalog: catalog, isLoadingRules: false, rulesError: null });
+      return catalog;
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to load IFAB Rules catalog.";
+      set({ isLoadingRules: false, rulesError: message });
+      return null;
+    }
+  },
+
+  inspectIncident: async (matchId, eventId, options = {}) => {
+    const { freezeAtKeyFrame = true } = options;
+    try {
+      const incident = await getIncidentDetail(matchId, eventId);
+      const hz = Math.max(
+        1,
+        get().activeMatchDetail?.match.frame_rate_hz ?? frameBuffer.getFrameRateHz()
+      );
+      const freezeTick =
+        incident.rule_verdict?.freeze_tick ??
+        incident.replay_window.freeze_tick ??
+        incident.event.tick;
+
+      const uiStore = useUIStore.getState();
+      uiStore.setShowRuleOverlays(true);
+      uiStore.setActiveIncident(incident);
+
+      if (freezeAtKeyFrame) {
+        set({ isPlaying: false });
+        get().seekTo(freezeTick / hz);
+      }
+
+      return incident;
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to inspect incident details.";
+      set({ playbackError: message });
+      return null;
+    }
+  },
+
+  launchRuleScenario: async (scenarioId) => {
+    set({
+      activeScenarioLoadingId: scenarioId,
+      rulesError: null,
+      playbackError: null,
+    });
+
+    try {
+      const summary = await runScenario(scenarioId);
+      set((state) => ({
+        matchList: [
+          summary,
+          ...state.matchList.filter((m) => m.match_id !== summary.match_id),
+        ],
+      }));
+
+      await get().loadMatch(summary.match_id, {
+        autoPlay: false,
+        preserveIncident: false,
+      });
+
+      const events = get().matchEvents;
+      const keyEvent =
+        events.find((ev) => ev.is_key_incident) ??
+        events.find((ev) => ev.verdict != null);
+
+      if (keyEvent) {
+        const incident = await getIncidentDetail(
+          summary.match_id,
+          keyEvent.event_id
+        );
+        const hz = Math.max(1, summary.frame_rate_hz || 10);
+        const startSec = incident.replay_window.start_tick / hz;
+
+        const uiStore = useUIStore.getState();
+        uiStore.setShowRuleOverlays(true);
+        uiStore.setActiveIncident(incident);
+
+        set({ playbackSpeed: 1 });
+        get().seekTo(startSec);
+        set({ isPlaying: true });
+      } else {
+        set({ isPlaying: true });
+      }
+
+      set({ activeScenarioLoadingId: null });
+      return summary;
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to launch Rule Vision scenario.";
+      set({
+        activeScenarioLoadingId: null,
+        rulesError: message,
         playbackError: message,
       });
       return null;

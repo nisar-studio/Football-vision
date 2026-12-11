@@ -256,8 +256,8 @@ export function OffsidePlane() {
 
       {/* Floating Margin Callout Badge */}
       <sprite
-        position={[sceneData.attackerX, 2.95, sceneData.attackerZ]}
-        scale={[4.0, 1.25, 1]}
+        position={[sceneData.attackerX, 3.45, sceneData.attackerZ]}
+        scale={[4.6, 1.2, 1]}
         material={sceneData.badgeMat}
       />
     </group>

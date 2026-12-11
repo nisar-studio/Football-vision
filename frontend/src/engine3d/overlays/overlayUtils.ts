@@ -22,8 +22,8 @@ export function createCalloutBadgeTexture({
   subtitle,
   accentColor,
 }: CalloutSpec): THREE.CanvasTexture {
-  const width = 512;
-  const height = 160;
+  const width = 640;
+  const height = 168;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -33,7 +33,7 @@ export function createCalloutBadgeTexture({
     ctx.clearRect(0, 0, width, height);
 
     const padX = 16;
-    const padY = 18;
+    const padY = 16;
     const boxW = width - padX * 2;
     const boxH = height - padY * 2;
     const radius = 16;
@@ -56,7 +56,7 @@ export function createCalloutBadgeTexture({
     ctx.quadraticCurveTo(padX, padY, padX + radius, padY);
     ctx.closePath();
 
-    ctx.fillStyle = "rgba(8, 10, 14, 0.92)";
+    ctx.fillStyle = "rgba(8, 10, 14, 0.94)";
     ctx.fill();
 
     ctx.lineWidth = 4;
@@ -69,16 +69,16 @@ export function createCalloutBadgeTexture({
 
     // Primary headline
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "700 32px Inter, system-ui, -apple-system, sans-serif";
+    ctx.font = "700 30px Inter, system-ui, -apple-system, sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(title, padX + 34, subtitle ? padY + 46 : padY + boxH / 2);
+    ctx.fillText(title, padX + 34, subtitle ? padY + 46 : padY + boxH / 2, boxW - 52);
 
     // Telemetry subtitle
     if (subtitle) {
       ctx.fillStyle = "#D4D4D8";
-      ctx.font = "600 21px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillText(subtitle, padX + 34, padY + 90);
+      ctx.font = "600 19px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText(subtitle, padX + 34, padY + 92, boxW - 52);
     }
   }
 

@@ -288,8 +288,8 @@ export function FoulMarker() {
 
       {/* Floating Decision & Law Callout Sprite */}
       <sprite
-        position={[sceneData.contactX, 2.7, sceneData.contactZ]}
-        scale={[4.5, 1.4, 1]}
+        position={[sceneData.contactX, 3.45, sceneData.contactZ]}
+        scale={[5.0, 1.32, 1]}
         material={sceneData.badgeMat}
       />
     </group>

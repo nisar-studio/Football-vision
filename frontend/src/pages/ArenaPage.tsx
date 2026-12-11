@@ -10,6 +10,8 @@ import { STARTING_TWENTY_TWO } from "../engine3d/entities/formationPresets";
 import { PlaybackBar } from "../features/arena/PlaybackBar";
 import { PlayerInspectorCard } from "../features/arena/PlayerInspectorCard";
 import { ScoreboardHUD } from "../features/arena/ScoreboardHUD";
+import { IncidentReplayHUD } from "../features/ruleVision/IncidentReplayHUD";
+import { ScenarioLauncher } from "../features/ruleVision/ScenarioLauncher";
 import {
   CameraPreset,
   GraphicsQuality,
@@ -53,7 +55,9 @@ export function ArenaPage() {
   const apiStatus = useUIStore((state) => state.apiStatus);
   const apiHealth = useUIStore((state) => state.apiHealth);
   const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
+  const activeIncident = useUIStore((state) => state.activeIncident);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
+  const setActiveIncident = useUIStore((state) => state.setActiveIncident);
 
   const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
   const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
@@ -95,8 +99,9 @@ export function ArenaPage() {
       cancelled = true;
       setIsPlaying(false);
       selectPlayer(null);
+      setActiveIncident(null);
     };
-  }, [fetchMatchesList, loadMatch, selectPlayer, setIsPlaying]);
+  }, [fetchMatchesList, loadMatch, selectPlayer, setActiveIncident, setIsPlaying]);
 
   const [telemetry, setTelemetry] = useState<{
     fps: number | null;
@@ -111,7 +116,7 @@ export function ArenaPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 4 · Milestone 4.4
+            Route: /arena · Phase 5 · Rule Vision
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
@@ -119,6 +124,8 @@ export function ArenaPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <ScenarioLauncher />
+
           <span
             data-testid="arena-fps-badge"
             className="fv-telemetry inline-flex items-center rounded-lg border border-white/10 bg-[#0E0E10] px-3 py-2 text-xs text-zinc-300"
@@ -261,15 +268,20 @@ export function ArenaPage() {
           onSelectedPlayerTelemetry={setSelectedTelemetry}
         />
 
-        {/* Top-left compact pitch pill (desktop only to avoid crowding top-center scoreboard) */}
-        <div className="pointer-events-none absolute left-3 top-3 hidden xl:block">
-          <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-300">
-            105m × 68m FIFA PITCH
-          </span>
-        </div>
+        {/* Top-left compact pitch pill (desktop only when Rule Vision panel is closed) */}
+        {!activeIncident ? (
+          <div className="pointer-events-none absolute left-3 top-3 hidden xl:block">
+            <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-300">
+              105m × 68m FIFA PITCH
+            </span>
+          </div>
+        ) : null}
 
         {/* Top-center Scoreboard HUD */}
         <ScoreboardHUD />
+
+        {/* Left Rule Vision Incident Replay HUD (when activeIncident is set) */}
+        <IncidentReplayHUD />
 
         {/* Top-right Orbit hint when inspector is closed (wide screens only) */}
         {!selectedPlayerId ? (
@@ -352,12 +364,14 @@ export function ArenaPage() {
         </div>
         <div className="bg-[#0B0B0D] p-4">
           <p className="fv-telemetry text-[10px] uppercase text-zinc-500">
-            Match Interpolation
+            Rule & Match Telemetry
           </p>
           <p className="fv-telemetry mt-1 text-xs font-medium text-zinc-100">
-            {activeMatchId
-              ? "10Hz UMDC → 60Hz (ZERO-ALLOC)"
-              : "22 PLAYERS · FORMATION STANDBY"}
+            {activeIncident?.rule_verdict
+              ? `${activeIncident.rule_verdict.decision} · ${activeIncident.rule_verdict.ifab_laws.join(", ")}`
+              : activeMatchId
+                ? "10Hz UMDC → 60Hz (ZERO-ALLOC)"
+                : "22 PLAYERS · FORMATION STANDBY"}
           </p>
         </div>
       </section>
