@@ -9,7 +9,13 @@ export function AppShell() {
   const checkApiHealth = useUIStore((state) => state.checkApiHealth);
 
   useEffect(() => {
-    setActiveNav(location.pathname.startsWith("/arena") ? "arena" : "overview");
+    setActiveNav(
+      location.pathname.startsWith("/arena")
+        ? "arena"
+        : location.pathname.startsWith("/historical")
+          ? "historical"
+          : "overview"
+    );
   }, [location.pathname, setActiveNav]);
 
   useEffect(() => {
@@ -95,6 +101,19 @@ export function AppShell() {
                 }
               >
                 3D Arena
+              </NavLink>
+              <NavLink
+                to="/historical"
+                data-testid="nav-historical"
+                className={({ isActive }) =>
+                  `rounded-md px-3 py-1.5 text-xs font-medium tracking-wide transition-colors ${
+                    isActive
+                      ? "border border-amber-500/35 bg-amber-500/12 text-white"
+                      : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                  }`
+                }
+              >
+                Historical
               </NavLink>
             </nav>
           </div>

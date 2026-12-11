@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Activity, ArrowLeft, Camera, Radar, Sparkles, Tag } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ArenaCanvas,
   type SelectedPlayerTelemetry,
@@ -93,21 +93,36 @@ export function ArenaPage() {
   const fetchMatchesList = usePlaybackStore((state) => state.fetchMatchesList);
   const loadMatch = usePlaybackStore((state) => state.loadMatch);
 
+  const [searchParams] = useSearchParams();
+  const requestedMatchId = searchParams.get("matchId")?.trim() || null;
+
   useEffect(() => {
     let cancelled = false;
-    void fetchMatchesList().then((matches) => {
-      if (
-        cancelled ||
-        matches.length === 0 ||
-        usePlaybackStore.getState().activeMatchId !== null
-      ) {
-        return;
+    if (requestedMatchId) {
+      void fetchMatchesList();
+      if (usePlaybackStore.getState().activeMatchId !== requestedMatchId) {
+        void loadMatch(requestedMatchId);
       }
-      void loadMatch(matches[0].match_id);
-    });
+    } else {
+      void fetchMatchesList().then((matches) => {
+        if (
+          cancelled ||
+          matches.length === 0 ||
+          usePlaybackStore.getState().activeMatchId !== null
+        ) {
+          return;
+        }
+        void loadMatch(matches[0].match_id);
+      });
+    }
 
     return () => {
       cancelled = true;
+    };
+  }, [requestedMatchId, fetchMatchesList, loadMatch]);
+
+  useEffect(() => {
+    return () => {
       setIsPlaying(false);
       selectPlayer(null);
       setActiveIncident(null);
@@ -115,8 +130,6 @@ export function ArenaPage() {
       setAiDrawerOpen(false);
     };
   }, [
-    fetchMatchesList,
-    loadMatch,
     selectPlayer,
     setActiveIncident,
     setIsPlaying,
@@ -143,7 +156,7 @@ export function ArenaPage() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div className="space-y-1">
           <p className="fv-telemetry text-[11px] uppercase text-[#00A3FF]">
-            Route: /arena · Phase 7 · AI Analyst
+            Route: /arena · Phase 8 · Historical &amp; Tactical Vision
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             3D Match Arena
