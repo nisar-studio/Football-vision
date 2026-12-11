@@ -35,6 +35,7 @@ class AnimationState(str, Enum):
     PASS = "PASS"
     SHOOT = "SHOOT"
     TACKLE = "TACKLE"
+    STUMBLE = "STUMBLE"
     DRIBBLE = "DRIBBLE"
     HEADER = "HEADER"
     SAVE = "SAVE"
@@ -141,6 +142,7 @@ class RuleVerdict(_StrictUMDCModel):
     offending_player_id: str | None = Field(default=None, min_length=1)
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     explanation: str = Field(..., min_length=1)
+    cited_laws: list[str] = Field(default_factory=list)
     key_metrics: dict[str, float | int | str | bool] = Field(default_factory=dict)
 
 
@@ -159,6 +161,7 @@ class MatchEvent(_StrictUMDCModel):
     secondary_player_id: str | None = Field(default=None, min_length=1)
     position: PitchPosition | None = None
     xg: float | None = Field(default=None, ge=0.0, le=1.0)
+    is_key_incident: bool = False
     verdict: RuleVerdict | None = None
     description: str = Field(..., min_length=1)
     data_source: DataSourceType

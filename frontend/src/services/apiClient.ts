@@ -1,10 +1,12 @@
 import type {
   HealthResponse,
+  IncidentDetail,
   MatchDetailResponse,
   MatchEventsResponse,
   MatchFramesResponse,
   MatchListResponse,
   MatchSummary,
+  RulesCatalogResponse,
   SimulateMatchRequest,
 } from "../types/matchContract";
 
@@ -152,6 +154,39 @@ export async function getMatchEvents(
 ): Promise<MatchEventsResponse> {
   return requestJson<MatchEventsResponse>(
     `/api/v1/matches/${encodeURIComponent(id)}/events`,
+    { method: "GET", signal },
+    10000
+  );
+}
+
+export async function getRulesCatalog(
+  signal?: AbortSignal
+): Promise<RulesCatalogResponse> {
+  return requestJson<RulesCatalogResponse>(
+    "/api/v1/rules",
+    { method: "GET", signal },
+    8000
+  );
+}
+
+export async function runScenario(
+  scenarioId: string,
+  signal?: AbortSignal
+): Promise<MatchSummary> {
+  return requestJson<MatchSummary>(
+    `/api/v1/matches/scenarios/${encodeURIComponent(scenarioId)}`,
+    { method: "POST", signal },
+    20000
+  );
+}
+
+export async function getIncidentDetail(
+  matchId: string,
+  eventId: string,
+  signal?: AbortSignal
+): Promise<IncidentDetail> {
+  return requestJson<IncidentDetail>(
+    `/api/v1/matches/${encodeURIComponent(matchId)}/incidents/${encodeURIComponent(eventId)}`,
     { method: "GET", signal },
     10000
   );

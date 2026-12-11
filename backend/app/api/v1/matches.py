@@ -10,7 +10,12 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.engine.formations import FORMATIONS_BY_NAME
-from app.engine.simulator import DeterministicMatchSimulator
+from app.engine.scenarios import SCENARIOS_BY_ID, run_rule_vision_scenario
+from app.engine.simulator import (
+    DeterministicMatchSimulator,
+    SimPlayer,
+    SimulationResult,
+)
 from app.models.match_models import (
     Match,
     MatchEventRecord,
@@ -18,6 +23,7 @@ from app.models.match_models import (
     MatchPlayer,
     Team,
 )
+from app.rules.ifab_registry import IfabLawEntry, get_law
 from app.schemas.match_contract import (
     DataSourceType,
     MatchEvent,
@@ -133,6 +139,50 @@ class MatchEventsResponse(_StrictAPIModel):
     events: list[MatchEvent]
 
 
+class ReplayWindow(_StrictAPIModel):
+    """Recommended 10Hz tick window and freeze frame for VAR / Rule Vision replay."""
+
+    start_tick: int = Field(..., ge=0)
+    end_tick: int = Field(..., ge=0)
+    freeze_tick: int = Field(..., ge=0)
+
+
+class RuleVerdictDetail(_StrictAPIModel):
+    """Normalized rule verdict geometry and decision payload for incident inspection."""
+
+    verdict_id: str
+    rule_code: str
+    is_infringement: bool
+    decision: str
+    outcome: str
+    sanction: str
+    benefiting_team: TeamSide | None = None
+    offending_player_id: str | None = None
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    explanation: str
+    ifab_laws: list[str]
+    cited_laws: list[str]
+    freeze_tick: int = Field(..., ge=0)
+    defender_line_x: float | None = None
+    attacker_x: float | None = None
+    margin_cm: float | None = None
+    contact_x: float | None = None
+    contact_z: float | None = None
+    in_penalty_area: bool | None = None
+    key_metrics: dict[str, float | int | str | bool] = Field(default_factory=dict)
+
+
+class IncidentInspectionResponse(_StrictAPIModel):
+    """Complete Rule Vision breakdown returned by GET /matches/{id}/incidents/{event_id}."""
+
+    match_id: str
+    event: MatchEvent
+    rule_verdict: RuleVerdictDetail | None = None
+    ifab_laws: list[IfabLawEntry]
+    replay_window: ReplayWindow
+    data_source: DataSourceType
+
+
 def _ensure_utc(dt: datetime) -> datetime:
     """Ensure SQLite naive datetimes normalize cleanly to UTC."""
     if dt.tzinfo is None:
@@ -156,6 +206,36 @@ def _to_match_summary(record: Match) -> MatchSummary:
         duration_seconds=record.duration_seconds,
         frame_rate_hz=record.frame_rate_hz,
         total_frames=record.total_frames,
+        data_source=DataSourceType(record.data_source),
+    )
+
+
+def _record_to_match_event(record: MatchEventRecord) -> MatchEvent:
+    """Hydrate a persisted MatchEventRecord ORM row into a strict UMDC MatchEvent."""
+    return MatchEvent(
+        event_id=record.event_id,
+        match_id=record.match_id,
+        tick=record.tick,
+        timestamp_ms=record.timestamp_ms,
+        period=record.period,
+        match_clock_seconds=record.match_clock_seconds,
+        event_type=MatchEventType(record.event_type),
+        team=TeamSide(record.team_side) if record.team_side else None,
+        primary_player_id=record.primary_player_id,
+        secondary_player_id=record.secondary_player_id,
+        position=(
+            PitchPosition.model_validate(record.position_json)
+            if record.position_json
+            else None
+        ),
+        xg=record.xg,
+        is_key_incident=record.is_key_incident,
+        verdict=(
+            RuleVerdict.model_validate(record.verdict_json)
+            if record.verdict_json
+            else None
+        ),
+        description=record.description,
         data_source=DataSourceType(record.data_source),
     )
 
@@ -186,33 +266,24 @@ async def _get_or_create_team(
     return team
 
 
-@router.post(
-    "/simulate",
-    response_model=MatchSummary,
-    status_code=status.HTTP_201_CREATED,
-)
-async def simulate_match(
-    payload: SimulateMatchRequest,
-    db: AsyncSession = Depends(get_db),
+async def _persist_simulation_result(
+    db: AsyncSession,
+    sim_result: SimulationResult,
+    players: list[SimPlayer],
+    home_formation: str,
+    away_formation: str,
+    seed: int | None,
+    title_override: str | None = None,
 ) -> MatchSummary:
-    """Run deterministic 10Hz match simulation and persist match, lineups, chunks, and events."""
-    match_id = f"sim-{payload.seed}-{payload.duration_seconds}s-{uuid.uuid4().hex[:8]}"
-    simulator = DeterministicMatchSimulator(
-        seed=payload.seed,
-        duration_seconds=payload.duration_seconds,
-        home_formation=payload.home_formation,
-        away_formation=payload.away_formation,
-        match_id=match_id,
-    )
-    sim_result = await asyncio.to_thread(simulator.simulate)
-
+    """Persist any SimulationResult (free-play or curated scenario) into DB cleanly."""
     summary = sim_result.summary
-    if payload.title:
-        summary = summary.model_copy(update={"title": payload.title})
+    if title_override:
+        summary = summary.model_copy(update={"title": title_override})
     summary = summary.model_copy(update={"data_source": DataSourceType.SIMULATED})
+    match_id = summary.match_id
 
-    home_slug = payload.home_formation.replace("-", "")
-    away_slug = payload.away_formation.replace("-", "")
+    home_slug = home_formation.replace("-", "")
+    away_slug = away_formation.replace("-", "")
     home_team = await _get_or_create_team(
         db=db,
         team_id=f"home-{home_slug}",
@@ -231,7 +302,9 @@ async def simulate_match(
     )
 
     chunk_rows: list[MatchFrameChunk] = []
-    for chunk_index, start_idx in enumerate(range(0, len(sim_result.frames), TICKS_PER_CHUNK)):
+    for chunk_index, start_idx in enumerate(
+        range(0, len(sim_result.frames), TICKS_PER_CHUNK)
+    ):
         slice_frames = sim_result.frames[start_idx : start_idx + TICKS_PER_CHUNK]
         chunk_rows.append(
             MatchFrameChunk(
@@ -255,8 +328,8 @@ async def simulate_match(
         away_team_id=away_team.team_id,
         home_team_name=summary.home_team,
         away_team_name=summary.away_team,
-        home_formation=payload.home_formation,
-        away_formation=payload.away_formation,
+        home_formation=home_formation,
+        away_formation=away_formation,
         home_score=summary.home_score,
         away_score=summary.away_score,
         status=summary.status.value,
@@ -264,7 +337,7 @@ async def simulate_match(
         frame_rate_hz=summary.frame_rate_hz,
         total_frames=summary.total_frames,
         total_chunks=len(chunk_rows),
-        seed=payload.seed,
+        seed=seed,
         data_source=DataSourceType.SIMULATED.value,
     )
     db.add(match_row)
@@ -279,7 +352,7 @@ async def simulate_match(
             full_name=player.full_name,
             position_role=player.role,
         )
-        for player in simulator.players
+        for player in players
     ]
     db.add_all(player_rows)
     db.add_all(chunk_rows)
@@ -298,6 +371,7 @@ async def simulate_match(
             secondary_player_id=event.secondary_player_id,
             position_json=event.position.model_dump(mode="json") if event.position else None,
             xg=event.xg,
+            is_key_incident=event.is_key_incident,
             verdict_json=event.verdict.model_dump(mode="json") if event.verdict else None,
             description=event.description,
             data_source=DataSourceType.SIMULATED.value,
@@ -308,6 +382,70 @@ async def simulate_match(
 
     await db.commit()
     return summary
+
+
+@router.post(
+    "/simulate",
+    response_model=MatchSummary,
+    status_code=status.HTTP_201_CREATED,
+)
+async def simulate_match(
+    payload: SimulateMatchRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MatchSummary:
+    """Run deterministic 10Hz match simulation and persist match, lineups, chunks, and events."""
+    match_id = f"sim-{payload.seed}-{payload.duration_seconds}s-{uuid.uuid4().hex[:8]}"
+    simulator = DeterministicMatchSimulator(
+        seed=payload.seed,
+        duration_seconds=payload.duration_seconds,
+        home_formation=payload.home_formation,
+        away_formation=payload.away_formation,
+        match_id=match_id,
+    )
+    sim_result = await asyncio.to_thread(simulator.simulate)
+
+    return await _persist_simulation_result(
+        db=db,
+        sim_result=sim_result,
+        players=simulator.players,
+        home_formation=payload.home_formation,
+        away_formation=payload.away_formation,
+        seed=payload.seed,
+        title_override=payload.title,
+    )
+
+
+@router.post(
+    "/scenarios/{scenario_id}",
+    response_model=MatchSummary,
+    status_code=status.HTTP_201_CREATED,
+)
+async def run_scenario_endpoint(
+    scenario_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> MatchSummary:
+    """Run a curated deterministic Rule Vision scenario and persist to DB."""
+    if scenario_id not in SCENARIOS_BY_ID:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Rule Vision scenario '{scenario_id}' not found.",
+        )
+
+    match_id = f"scen-{scenario_id}-{uuid.uuid4().hex[:8]}"
+    sim_result, players = await asyncio.to_thread(
+        run_rule_vision_scenario,
+        scenario_id,
+        match_id,
+    )
+
+    return await _persist_simulation_result(
+        db=db,
+        sim_result=sim_result,
+        players=players,
+        home_formation="4-3-3",
+        away_formation="4-2-3-1",
+        seed=None,
+    )
 
 
 @router.get("", response_model=MatchListResponse)
@@ -458,39 +596,110 @@ async def get_match_events(
         .order_by(MatchEventRecord.tick.asc(), MatchEventRecord.id.asc())
     )
     records = (await db.execute(event_stmt)).scalars().all()
-
-    events = [
-        MatchEvent(
-            event_id=record.event_id,
-            match_id=record.match_id,
-            tick=record.tick,
-            timestamp_ms=record.timestamp_ms,
-            period=record.period,
-            match_clock_seconds=record.match_clock_seconds,
-            event_type=MatchEventType(record.event_type),
-            team=TeamSide(record.team_side) if record.team_side else None,
-            primary_player_id=record.primary_player_id,
-            secondary_player_id=record.secondary_player_id,
-            position=(
-                PitchPosition.model_validate(record.position_json)
-                if record.position_json
-                else None
-            ),
-            xg=record.xg,
-            verdict=(
-                RuleVerdict.model_validate(record.verdict_json)
-                if record.verdict_json
-                else None
-            ),
-            description=record.description,
-            data_source=DataSourceType(record.data_source),
-        )
-        for record in records
-    ]
+    events = [_record_to_match_event(record) for record in records]
 
     return MatchEventsResponse(
         match_id=match_id,
         total=len(events),
         data_source=DataSourceType(match_row.data_source),
         events=events,
+    )
+
+
+@router.get(
+    "/{match_id}/incidents/{event_id}",
+    response_model=IncidentInspectionResponse,
+)
+async def get_match_incident_detail(
+    match_id: str,
+    event_id: str,
+    db: AsyncSession = Depends(get_db),
+) -> IncidentInspectionResponse:
+    """Inspect a Rule Vision incident event with full rule geometry, IFAB laws, and replay window."""
+    match_row = (
+        await db.execute(select(Match).where(Match.match_id == match_id))
+    ).scalar_one_or_none()
+    if match_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Match '{match_id}' not found.",
+        )
+
+    record = (
+        await db.execute(
+            select(MatchEventRecord).where(
+                MatchEventRecord.match_id == match_id,
+                MatchEventRecord.event_id == event_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Incident event '{event_id}' not found in match '{match_id}'.",
+        )
+
+    event = _record_to_match_event(record)
+    verdict = event.verdict
+    km = verdict.key_metrics if verdict else {}
+
+    def _float_metric(key: str) -> float | None:
+        val = km.get(key)
+        return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None
+
+    def _bool_metric(key: str) -> bool | None:
+        val = km.get(key)
+        return val if isinstance(val, bool) else None
+
+    raw_freeze = km.get("freeze_tick", event.tick)
+    freeze_tick = int(raw_freeze) if isinstance(raw_freeze, (int, float)) and not isinstance(raw_freeze, bool) else event.tick
+
+    max_tick = max(0, match_row.total_frames - 1)
+    start_tick = max(0, min(freeze_tick, event.tick) - 20)
+    end_tick = min(max_tick, max(freeze_tick, event.tick) + 30)
+
+    law_entries: list[IfabLawEntry] = []
+    rule_verdict_detail: RuleVerdictDetail | None = None
+    if verdict is not None:
+        for law_id in verdict.cited_laws:
+            law = get_law(law_id)
+            if law is not None:
+                law_entries.append(law)
+
+        d_line = _float_metric("defender_line_x")
+        sanction_val = km.get("sanction", "NONE")
+        rule_verdict_detail = RuleVerdictDetail(
+            verdict_id=verdict.verdict_id,
+            rule_code=verdict.rule_code,
+            is_infringement=verdict.is_infringement,
+            decision=verdict.outcome,
+            outcome=verdict.outcome,
+            sanction=str(sanction_val),
+            benefiting_team=verdict.benefiting_team,
+            offending_player_id=verdict.offending_player_id,
+            confidence=verdict.confidence,
+            explanation=verdict.explanation,
+            ifab_laws=list(verdict.cited_laws),
+            cited_laws=list(verdict.cited_laws),
+            freeze_tick=freeze_tick,
+            defender_line_x=d_line if d_line is not None else _float_metric("offside_line_x"),
+            attacker_x=_float_metric("attacker_x"),
+            margin_cm=_float_metric("margin_cm"),
+            contact_x=_float_metric("contact_x"),
+            contact_z=_float_metric("contact_z"),
+            in_penalty_area=_bool_metric("in_penalty_area"),
+            key_metrics=dict(km),
+        )
+
+    return IncidentInspectionResponse(
+        match_id=match_id,
+        event=event,
+        rule_verdict=rule_verdict_detail,
+        ifab_laws=law_entries,
+        replay_window=ReplayWindow(
+            start_tick=start_tick,
+            end_tick=end_tick,
+            freeze_tick=freeze_tick,
+        ),
+        data_source=DataSourceType(match_row.data_source),
     )

@@ -1,6 +1,6 @@
 /**
  * Unified Match Data Contract (UMDC) TypeScript definitions.
- * Strictly mirrors backend/app/schemas/match_contract.py.
+ * Strictly mirrors backend/app/schemas/match_contract.py and v1 rules/matches payloads.
  */
 
 export const DataSourceType = {
@@ -20,6 +20,7 @@ export const AnimationState = {
   PASS: "PASS",
   SHOOT: "SHOOT",
   TACKLE: "TACKLE",
+  STUMBLE: "STUMBLE",
   DRIBBLE: "DRIBBLE",
   HEADER: "HEADER",
   SAVE: "SAVE",
@@ -115,6 +116,7 @@ export interface RuleVerdict {
   offending_player_id?: string | null;
   confidence: number;
   explanation: string;
+  cited_laws?: string[];
   key_metrics: Record<string, number | string | boolean>;
 }
 
@@ -131,6 +133,7 @@ export interface MatchEvent {
   secondary_player_id?: string | null;
   position?: PitchPosition | null;
   xg?: number | null;
+  is_key_incident?: boolean;
   verdict?: RuleVerdict | null;
   description: string;
   data_source: DataSourceType;
@@ -240,4 +243,65 @@ export interface MatchEventsResponse {
   total: number;
   data_source: DataSourceType;
   events: MatchEvent[];
+}
+
+export interface IFABLaw {
+  law_id: string;
+  law_number: number;
+  title: string;
+  summary: string;
+  key_criteria: string[];
+  official_source_url: string;
+}
+
+export interface ScenarioDescriptor {
+  id: string;
+  title: string;
+  law_ids: string[];
+  description: string;
+  duration_seconds: number;
+}
+
+export interface RulesCatalogResponse {
+  version: string;
+  laws: IFABLaw[];
+  scenarios: ScenarioDescriptor[];
+}
+
+export interface ReplayWindow {
+  start_tick: number;
+  end_tick: number;
+  freeze_tick: number;
+}
+
+export interface RuleVerdictDetail {
+  verdict_id: string;
+  rule_code: string;
+  is_infringement: boolean;
+  decision: string;
+  outcome: string;
+  sanction: string;
+  benefiting_team?: TeamSide | null;
+  offending_player_id?: string | null;
+  confidence: number;
+  explanation: string;
+  ifab_laws: string[];
+  cited_laws: string[];
+  freeze_tick: number;
+  defender_line_x?: number | null;
+  attacker_x?: number | null;
+  margin_cm?: number | null;
+  contact_x?: number | null;
+  contact_z?: number | null;
+  in_penalty_area?: boolean | null;
+  key_metrics: Record<string, number | string | boolean>;
+}
+
+export interface IncidentDetail {
+  match_id: string;
+  event: MatchEvent;
+  rule_verdict: RuleVerdictDetail | null;
+  ifab_laws: IFABLaw[];
+  replay_window: ReplayWindow;
+  data_source: DataSourceType;
 }

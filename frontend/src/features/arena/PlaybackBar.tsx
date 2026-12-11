@@ -11,8 +11,28 @@ import {
   PLAYBACK_SPEEDS,
   usePlaybackStore,
 } from "../../store/usePlaybackStore";
-import { MatchEventType } from "../../types/matchContract";
+import { type MatchEvent, MatchEventType } from "../../types/matchContract";
 import { formatMatchClock } from "./ScoreboardHUD";
+
+const RULE_INCIDENT_TYPES = new Set<MatchEventType>([
+  MatchEventType.OFFSIDE,
+  MatchEventType.FOUL,
+  MatchEventType.PENALTY,
+  MatchEventType.YELLOW_CARD,
+  MatchEventType.RED_CARD,
+]);
+
+const CARD_ONLY_TYPES = new Set<MatchEventType>([
+  MatchEventType.YELLOW_CARD,
+  MatchEventType.RED_CARD,
+]);
+
+interface TimelinePin {
+  event: MatchEvent;
+  kind: "goal" | "shot" | "incident";
+  accentHex: string;
+  label: string;
+}
 
 export function PlaybackBar() {
   const activeMatchId = usePlaybackStore((state) => state.activeMatchId);
@@ -36,6 +56,7 @@ export function PlaybackBar() {
   const restartMatch = usePlaybackStore((state) => state.restartMatch);
   const loadMatch = usePlaybackStore((state) => state.loadMatch);
   const runNewSimulation = usePlaybackStore((state) => state.runNewSimulation);
+  const inspectIncident = usePlaybackStore((state) => state.inspectIncident);
   const clearPlaybackError = usePlaybackStore(
     (state) => state.clearPlaybackError
   );
@@ -75,15 +96,81 @@ export function PlaybackBar() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const markerEvents = useMemo(
-    () =>
-      matchEvents.filter(
-        (ev) =>
-          ev.event_type === MatchEventType.GOAL ||
-          ev.event_type === MatchEventType.SHOT
-      ),
-    [matchEvents]
-  );
+  const timelinePins = useMemo<TimelinePin[]>(() => {
+    const keyIncidentTicks = new Map<number, MatchEvent>();
+    for (let i = 0; i < matchEvents.length; i += 1) {
+      const ev = matchEvents[i];
+      if (ev.is_key_incident || ev.verdict != null) {
+        keyIncidentTicks.set(ev.tick, ev);
+      }
+    }
+
+    const pins: TimelinePin[] = [];
+    for (let i = 0; i < matchEvents.length; i += 1) {
+      const ev = matchEvents[i];
+
+      if (ev.event_type === MatchEventType.GOAL) {
+        pins.push({
+          event: ev,
+          kind: "goal",
+          accentHex: "#22C55E",
+          label: `${formatMatchClock(ev.match_clock_seconds)} · GOAL: ${ev.description}`,
+        });
+        continue;
+      }
+
+      if (ev.event_type === MatchEventType.SHOT) {
+        pins.push({
+          event: ev,
+          kind: "shot",
+          accentHex: "#00A3FF",
+          label: `${formatMatchClock(ev.match_clock_seconds)} · SHOT: ${ev.description}`,
+        });
+        continue;
+      }
+
+      const isIncident =
+        Boolean(ev.is_key_incident) ||
+        ev.verdict != null ||
+        RULE_INCIDENT_TYPES.has(ev.event_type);
+
+      if (!isIncident) continue;
+
+      // Collapse companion card events sharing the exact tick of a rich key incident
+      const sameTickKey = keyIncidentTicks.get(ev.tick);
+      if (
+        sameTickKey &&
+        sameTickKey.event_id !== ev.event_id &&
+        CARD_ONLY_TYPES.has(ev.event_type)
+      ) {
+        continue;
+      }
+
+      const sanction = ev.verdict?.key_metrics?.sanction;
+      const accentHex =
+        sanction === "RED_CARD" || ev.event_type === MatchEventType.RED_CARD
+          ? "#EF4444"
+          : sanction === "YELLOW_CARD" ||
+              ev.event_type === MatchEventType.YELLOW_CARD
+            ? "#F59E0B"
+            : ev.event_type === MatchEventType.OFFSIDE
+              ? "#EF4444"
+              : "#00A3FF";
+
+      const lawSuffix = ev.verdict?.cited_laws?.length
+        ? ` [${ev.verdict.cited_laws.join(", ")}]`
+        : "";
+
+      pins.push({
+        event: ev,
+        kind: "incident",
+        accentHex,
+        label: `${formatMatchClock(ev.match_clock_seconds)} · VAR INCIDENT (${ev.event_type})${lawSuffix}: ${ev.description}`,
+      });
+    }
+
+    return pins;
+  }, [matchEvents]);
 
   const safeDuration = Math.max(durationSeconds, 0);
   const progressPercent =
@@ -127,20 +214,49 @@ export function PlaybackBar() {
         </div>
       ) : null}
 
-      {/* Clickable Event Marker Rail (Goals & Shots) + Scrubbing Range Slider */}
+      {/* Clickable Event Marker Rail (Goals, Shots, VAR Incidents) + Scrubbing Range Slider */}
       <div className="space-y-1">
-        {activeMatchId && safeDuration > 0 && markerEvents.length > 0 ? (
+        {activeMatchId && safeDuration > 0 && timelinePins.length > 0 ? (
           <div
             aria-label="Match timeline event markers"
             data-testid="timeline-event-markers"
-            className="relative h-3.5 w-full"
+            className="relative h-4 w-full"
           >
-            {markerEvents.map((ev) => {
+            {timelinePins.map((pin) => {
+              const ev = pin.event;
               const pct = Math.min(
                 99.2,
                 Math.max(0.8, (ev.match_clock_seconds / safeDuration) * 100)
               );
-              const isGoal = ev.event_type === MatchEventType.GOAL;
+
+              if (pin.kind === "incident") {
+                return (
+                  <button
+                    key={ev.event_id}
+                    type="button"
+                    data-testid="event-marker-incident"
+                    data-event-id={ev.event_id}
+                    data-event-type={ev.event_type}
+                    data-event-time={ev.match_clock_seconds.toFixed(1)}
+                    title={pin.label}
+                    aria-label={pin.label}
+                    onClick={() => {
+                      if (activeMatchId) {
+                        void inspectIncident(activeMatchId, ev.event_id, {
+                          freezeAtKeyFrame: true,
+                        });
+                      }
+                    }}
+                    style={{
+                      left: `${pct}%`,
+                      backgroundColor: pin.accentHex,
+                    }}
+                    className="absolute top-1/2 z-20 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[2px] border border-white shadow-[0_0_10px_rgba(255,255,255,0.45)] transition-transform hover:scale-125 focus-visible:scale-125"
+                  />
+                );
+              }
+
+              const isGoal = pin.kind === "goal";
               return (
                 <button
                   key={ev.event_id}
@@ -148,11 +264,11 @@ export function PlaybackBar() {
                   data-testid={`event-marker-${ev.event_type.toLowerCase()}`}
                   data-event-type={ev.event_type}
                   data-event-time={ev.match_clock_seconds.toFixed(1)}
-                  title={`${formatMatchClock(ev.match_clock_seconds)} · ${ev.event_type}: ${ev.description}`}
+                  title={pin.label}
                   aria-label={`Jump to ${ev.event_type.toLowerCase()} at ${formatMatchClock(ev.match_clock_seconds)}`}
                   onClick={() => seekTo(ev.match_clock_seconds)}
                   style={{ left: `${pct}%` }}
-                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform hover:scale-125 focus-visible:scale-125 ${
+                  className={`absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full transition-transform hover:scale-125 focus-visible:scale-125 ${
                     isGoal
                       ? "h-3 w-3 border border-white bg-[#22C55E] shadow-[0_0_8px_rgba(34,197,94,0.85)]"
                       : "h-2 w-2 border border-[#00A3FF]/80 bg-[#00A3FF]/80"

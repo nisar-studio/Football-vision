@@ -2,7 +2,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
+    false,
     Float,
     ForeignKey,
     Index,
@@ -193,6 +195,7 @@ class MatchEventRecord(Base):
     secondary_player_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     position_json: Mapped[dict[str, Any] | None] = mapped_column(JSONPayload, nullable=True)
     xg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_key_incident: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     verdict_json: Mapped[dict[str, Any] | None] = mapped_column(JSONPayload, nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     data_source: Mapped[str] = mapped_column(
