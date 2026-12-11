@@ -213,11 +213,15 @@ export function ArenaCanvas({
       setMatchAnalytics(null);
       return;
     }
-    if (useUIStore.getState().matchAnalytics?.match_id === activeMatchId) {
+    const uiState = useUIStore.getState();
+    if (
+      uiState.matchAnalytics?.match_id === activeMatchId ||
+      uiState.isAnalyticsLoading
+    ) {
       return;
     }
 
-    setMatchAnalytics(null);
+    uiState.setAnalyticsLoading(true);
     const controller = new AbortController();
     void getMatchAnalytics(activeMatchId, controller.signal)
       .then((analytics) => {
@@ -229,7 +233,9 @@ export function ArenaCanvas({
         }
       })
       .catch(() => {
-        // Defer cleanly if analytics request aborts or backend is temporarily unreachable.
+        if (!controller.signal.aborted) {
+          useUIStore.getState().setAnalyticsLoading(false);
+        }
       });
 
     return () => controller.abort();
