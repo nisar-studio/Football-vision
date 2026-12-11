@@ -20,7 +20,9 @@ import {
 import { SHARED_INTERPOLATED_FRAME, frameBuffer, sampleInterpolatedFrame } from "../store/frameBuffer";
 
 import { useUIStore } from "../store/useUIStore";
-import { CAMERA_POSES, CameraDirector } from "./camera/CameraDirector";
+import { CAMERA_POSES, CameraDirector, type CameraDirectorHandle } from "./camera/CameraDirector";
+import { FoulMarker } from "./overlays/FoulMarker";
+import { OffsidePlane } from "./overlays/OffsidePlane";
 import type { FSMAnimationState } from "./entities/animationFSM";
 import { BallMesh } from "./entities/BallMesh";
 import {
@@ -190,6 +192,7 @@ export function ArenaCanvas({
   const showJerseyBadges = usePlaybackStore((state) => state.showJerseyBadges);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
   const playersLayerRef = useRef<PlayersLayerHandle | null>(null);
+  const cameraDirectorRef = useRef<CameraDirectorHandle | null>(null);
 
   const maxDprForQuality =
     graphicsQuality === GraphicsQuality.HIGH
@@ -296,8 +299,15 @@ export function ArenaCanvas({
             showJerseyBadges={showJerseyBadges}
           />
 
+
+
           <BallMesh />
-          <CameraDirector playersLayerRef={playersLayerRef} />
+          <OffsidePlane />
+          <FoulMarker />
+          <CameraDirector
+            ref={cameraDirectorRef}
+            playersLayerRef={playersLayerRef}
+          />
 
           <TelemetryProbe
             playersLayerRef={playersLayerRef}
