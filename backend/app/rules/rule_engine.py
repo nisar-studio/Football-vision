@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 import math
 
-from app.engine.physics import PITCH_HALF_LENGTH
+PITCH_HALF_LENGTH: float = 52.5  # Canonical FIFA 105m pitch half-length
 from app.schemas.match_contract import RuleVerdict, TeamSide
 
 # Official FIFA penalty area dimensions derived from 105m x 68m pitch:
