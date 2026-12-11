@@ -27,6 +27,14 @@ htmlcov/
 .env.*
 !.env.example
 
+# Local development SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Cached external open datasets (StatsBomb raw JSONs)
+backend/data/statsbomb_cache/
+
 # macOS / Windows OS clutter
 .DS_Store
 Thumbs.db
