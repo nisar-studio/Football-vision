@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173"]
     )
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-4-hydrogen"
+    ai_rate_limit: str = "15/minute"
 
     model_config = SettingsConfigDict(
         env_file=".env",
