@@ -9,7 +9,7 @@ import type {
 import type { HealthResponse, IncidentDetail } from "../types/matchContract";
 
 export type ApiStatus = "checking" | "online" | "offline";
-export type ActiveNav = "overview" | "arena" | "historical";
+export type ActiveNav = "overview" | "arena" | "historical" | "live" | "learn";
 
 export interface AIExchangeEntry {
   id: string;

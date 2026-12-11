@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Activity, ArrowLeft, Camera, Radar, Sparkles, Tag } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -92,13 +92,25 @@ export function ArenaPage() {
   const setIsPlaying = usePlaybackStore((state) => state.setIsPlaying);
   const fetchMatchesList = usePlaybackStore((state) => state.fetchMatchesList);
   const loadMatch = usePlaybackStore((state) => state.loadMatch);
+  const launchRuleScenario = usePlaybackStore(
+    (state) => state.launchRuleScenario
+  );
 
   const [searchParams] = useSearchParams();
   const requestedMatchId = searchParams.get("matchId")?.trim() || null;
+  const requestedScenarioId = searchParams.get("scenario")?.trim() || null;
+  const lastLaunchedScenarioRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    if (requestedMatchId) {
+    if (requestedScenarioId) {
+      void fetchMatchesList();
+      if (lastLaunchedScenarioRef.current !== requestedScenarioId) {
+        lastLaunchedScenarioRef.current = requestedScenarioId;
+        void launchRuleScenario(requestedScenarioId);
+      }
+    } else if (requestedMatchId) {
+      lastLaunchedScenarioRef.current = null;
       void fetchMatchesList();
       if (usePlaybackStore.getState().activeMatchId !== requestedMatchId) {
         void loadMatch(requestedMatchId);
@@ -119,7 +131,7 @@ export function ArenaPage() {
     return () => {
       cancelled = true;
     };
-  }, [requestedMatchId, fetchMatchesList, loadMatch]);
+  }, [requestedMatchId, requestedScenarioId, fetchMatchesList, loadMatch, launchRuleScenario]);
 
   useEffect(() => {
     return () => {

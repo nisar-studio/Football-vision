@@ -1,6 +1,11 @@
 import type { AIExplainAPIResponse, AIExplainRequest } from "../types/ai";
 import type { MatchAnalytics } from "../types/analytics";
 import type {
+  LearningModulesResponse,
+  LearningQuizzesResponse,
+} from "../types/learning";
+import type { LiveFeedResponse, LiveMatchDetail } from "../types/live";
+import type {
   HealthResponse,
   DataSourceType,
   HistoricalCatalogResponse,
@@ -84,6 +89,13 @@ async function requestJson<T>(
     window.clearTimeout(timeoutId);
     externalSignal?.removeEventListener("abort", abortFromExternal);
   }
+}
+
+export function getWebSocketUrl(path: string): string {
+  const base = getApiBaseUrl();
+  const wsBase = base.replace(/^http(s?):/i, "ws$1:");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return `${wsBase}${cleanPath}`;
 }
 
 export async function fetchApiHealth(
@@ -264,5 +276,54 @@ export async function explainMatchWithAI(
       signal,
     },
     35000
+  );
+}
+
+
+export async function getLiveMatches(
+  signal?: AbortSignal
+): Promise<LiveFeedResponse> {
+  return requestJson<LiveFeedResponse>(
+    "/api/v1/live/matches",
+    { method: "GET", signal },
+    12000
+  );
+}
+
+export async function getLiveMatchDetail(
+  externalId: string,
+  signal?: AbortSignal
+): Promise<LiveMatchDetail> {
+  return requestJson<LiveMatchDetail>(
+    `/api/v1/live/matches/${encodeURIComponent(externalId)}`,
+    { method: "GET", signal },
+    12000
+  );
+}
+
+export function getLiveMatchWsUrl(externalId: string): string {
+  return getWebSocketUrl(
+    `/api/v1/ws/live/${encodeURIComponent(externalId)}`
+  );
+}
+
+
+export async function getLearningModules(
+  signal?: AbortSignal
+): Promise<LearningModulesResponse> {
+  return requestJson<LearningModulesResponse>(
+    "/api/v1/learning/modules",
+    { method: "GET", signal },
+    10000
+  );
+}
+
+export async function getLearningQuizzes(
+  signal?: AbortSignal
+): Promise<LearningQuizzesResponse> {
+  return requestJson<LearningQuizzesResponse>(
+    "/api/v1/learning/quizzes",
+    { method: "GET", signal },
+    10000
   );
 }

@@ -1,0 +1,213 @@
+{
+  "version": "2026.1",
+  "modules": [
+    {
+      "module_id": "mod_law_11_offside",
+      "title": "Law 11 — Offside Timing & Restart Exemptions",
+      "law_ids": ["LAW_11", "LAW_13"],
+      "scenario_id": "marginal_offside_trap",
+      "summary": "Learn why offside is frozen at the exact frame a teammate touches the ball, when own-half or behind-ball positioning is onside, and which restarts cancel offside entirely.",
+      "key_takeaways": [
+        "Assessed at pass release (freeze_tick), never when the receiver controls the pass.",
+        "Attacker is onside if in own half (X <= 0 for +X attack) or level with/behind the ball or second-last opponent.",
+        "No offside offence directly from a Throw-In, Corner Kick, or Goal Kick."
+      ],
+      "pitch_landmark": "Midfield / Defensive Line Freeze Frame"
+    },
+    {
+      "module_id": "mod_law_12_14_box_fouls",
+      "title": "Law 12 & 14 — Tackles, Cards & Penalty Box Boundary",
+      "law_ids": ["LAW_12", "LAW_14"],
+      "scenario_id": "penalty_box_slide_tackle",
+      "summary": "Compare careless vs reckless challenges under Law 12 and inspect how the 16.5m penalty area boundary lines determine Penalty Kick vs Direct Free Kick restarts.",
+      "key_takeaways": [
+        "Boundary lines belong to the area they enclose: contact on |X| = 36.0m or |Z| = 20.16m is inside the box.",
+        "Careless challenges incur a foul without a card; reckless challenges add a Yellow Card.",
+        "Excessive force endangering opponent safety warrants a direct Red Card."
+      ],
+      "pitch_landmark": "16.5m Penalty Area Perimeter (|X| in [36.0, 52.5], |Z| <= 20.16)"
+    },
+    {
+      "module_id": "mod_law_12_13_dogso",
+      "title": "Law 12 & 13 — DOGSO Send-Off & Direct Free Kicks",
+      "law_ids": ["LAW_12", "LAW_13"],
+      "scenario_id": "dogso_red_card",
+      "summary": "Examine Denying an Obvious Goal-Scoring Opportunity (DOGSO) outside the penalty area, where no genuine attempt inside the box saves the defender from a Red Card.",
+      "key_takeaways": [
+        "Outside the defending penalty area (|X| < 36.0m), restart is a Direct Free Kick (Law 13).",
+        "Referees evaluate distance to goal, general direction of play, control likelihood, and defender numbers.",
+        "Denying a clear breakaway outside the box produces an automatic Red Card."
+      ],
+      "pitch_landmark": "Edge of Penalty Arc (~X = 33.5m)"
+    },
+    {
+      "module_id": "mod_law_12_14_handball",
+      "title": "Law 12 & 14 — Unnatural Silhouette & Attacker Handball",
+      "law_ids": ["LAW_12", "LAW_14"],
+      "scenario_id": "penalty_area_handball",
+      "summary": "Distinguish justifiable natural body silhouettes from unnaturally enlarged arm extensions, and understand strict liability when an attacker scores immediately after hand/arm contact.",
+      "key_takeaways": [
+        "Making the body unnaturally bigger relative to movement inside the box yields a Penalty Kick.",
+        "An attacker scoring immediately after accidental arm/hand contact is always penalized (NO GOAL).",
+        "Natural arm placement supporting balance is judged case-by-case without automatic sanction."
+      ],
+      "pitch_landmark": "Shot Block Zone inside Defending Box"
+    },
+    {
+      "module_id": "mod_law_9_10_boundaries",
+      "title": "Law 9 & 10 — Whole-Ball Crossing & Match Outcome",
+      "law_ids": ["LAW_9", "LAW_10"],
+      "scenario_id": null,
+      "summary": "Understand exact 3D spherical geometry (ball radius 0.11m) governing whole-ball crossings over goal lines (`X = +-52.5m`) and touchlines (`Z = +-34.0m`).",
+      "key_criteria_focus": "Whole Circumference Rule",
+      "key_takeaways": [
+        "A goal requires the entire 0.11m radius sphere past X = +52.5m (i.e., ball center X > 52.61m) inside the posts.",
+        "A center at X = 52.55m still overlaps the goal line vertically and is NOT out of play or a goal.",
+        "Woodwork rebounds remain in play when no boundary line is wholly crossed."
+      ],
+      "pitch_landmark": "Goal Line (X = +-52.5m) & Goal Frame (7.32m x 2.44m)"
+    }
+  ],
+  "quizzes": [
+    {
+      "id": "quiz_offside_freeze_frame",
+      "question": "A striker is 35 cm ahead of the second-last defender when a midfielder kicks a through-ball, then steps back behind the defender before receiving the pass. What is the correct IFAB Law 11 decision?",
+      "options": [
+        "Onside, because the striker stepped back before touching the ball",
+        "Offside, because offside position is judged strictly at the moment the teammate plays the ball",
+        "Indirect free kick only if inside the penalty area",
+        "Play on unless the goalkeeper claims interference"
+      ],
+      "correct_index": 1,
+      "explanation": "Under IFAB Law 11, offside position is determined at the exact moment the ball is touched or played by a teammate (freeze_tick), not when the attacker receives it.",
+      "law_id": "LAW_11",
+      "linked_scenario_id": "marginal_offside_trap"
+    },
+    {
+      "id": "quiz_offside_throw_in",
+      "question": "Standing 3 meters behind the defending back line in the opponents' half, a winger receives the ball directly from a teammate's throw-in and runs toward goal. What should the referee rule?",
+      "options": [
+        "Offside — indirect free kick to defending team",
+        "No offside offence — play continues normally",
+        "Re-take throw-in for improper positioning",
+        "Yellow card for unsporting positioning"
+      ],
+      "correct_index": 1,
+      "explanation": "Law 11 explicitly exempts balls received directly from a Goal Kick, Corner Kick, or Throw-In from offside offences.",
+      "law_id": "LAW_11",
+      "linked_scenario_id": "marginal_offside_trap"
+    },
+    {
+      "id": "quiz_offside_behind_ball",
+      "question": "During a rapid 2v1 breakaway beyond the last defender, an attacker runs ahead of all defenders except the goalkeeper—but remains strictly behind the ball when the teammate squares the pass forward slightly less than the runner's position. What is the call?",
+      "options": [
+        "Offside, because only one opponent is ahead",
+        "Onside, because the receiver was behind or level with the ball at release",
+        "Offside only if inside the 16.5m penalty area",
+        "Direct free kick to defending team"
+      ],
+      "correct_index": 1,
+      "explanation": "To be in an offside position under Law 11, a player must be nearer to the opponents' goal line than BOTH the ball and the second-last opponent at release.",
+      "law_id": "LAW_11",
+      "linked_scenario_id": "marginal_offside_trap"
+    },
+    {
+      "id": "quiz_penalty_line_boundary",
+      "question": "A defender lunges late and trips an attacker without winning the ball directly on the painted 16.5m penalty area line (`x = 36.00m, z = 12.0m`). What restart applies under Law 14?",
+      "options": [
+        "Direct free kick just outside the area",
+        "Indirect free kick for obstruction",
+        "Penalty kick, because boundary lines belong to the penalty area",
+        "Drop ball because contact sat exactly on the line"
+      ],
+      "correct_index": 2,
+      "explanation": "Under IFAB Law 1 & Law 14, pitch lines belong to the areas of which they are boundaries. A direct-free-kick foul on the 16.5m boundary line is penalized with a Penalty Kick.",
+      "law_id": "LAW_14",
+      "linked_scenario_id": "penalty_box_slide_tackle"
+    },
+    {
+      "id": "quiz_tackle_reckless_vs_excessive",
+      "question": "Inside the penalty box, a sliding defender misses the ball cleanly and makes reckless high-speed contact with an attacker's ankles without endangering safety. What is the correct decision?",
+      "options": [
+        "Penalty Kick + Yellow Card caution for reckless challenge",
+        "Penalty Kick + automatic Red Card",
+        "Penalty Kick only — double jeopardy removes all cards",
+        "Direct Free Kick outside the area + Yellow Card"
+      ],
+      "correct_index": 0,
+      "explanation": "Law 12 classifies a challenge acting with disregard to the danger/consequences for an opponent as reckless (Yellow Card caution), combined with a Penalty Kick under Law 14.",
+      "law_id": "LAW_12",
+      "linked_scenario_id": "penalty_box_slide_tackle"
+    },
+    {
+      "id": "quiz_dogso_outside_box",
+      "question": "A striker bursts clean through toward an open goal when the last defender clips their heels from behind at `x = 33.5m` (2.5m outside the penalty area). What is the ruling?",
+      "options": [
+        "Penalty Kick + Yellow Card",
+        "Direct Free Kick + Red Card for DOGSO",
+        "Indirect Free Kick + Red Card",
+        "Direct Free Kick + Yellow Card only"
+      ],
+      "correct_index": 1,
+      "explanation": "Under Law 12 & Law 13, denying an obvious goal-scoring opportunity by an offence punishable by a free kick results in a Red Card send-off and Direct Free Kick restart outside the area.",
+      "law_id": "LAW_12",
+      "linked_scenario_id": "dogso_red_card"
+    },
+    {
+      "id": "quiz_handball_unnatural_box",
+      "question": "Inside their own penalty area, a defender raises an arm laterally above shoulder height (`unnatural silhouette`), blocking an on-target shot. What is the ruling under Law 12 & Law 14?",
+      "options": [
+        "Play on because the defender was turning sideways",
+        "Indirect Free Kick from the penalty spot",
+        "Penalty Kick (plus Yellow/Red Card if denying a goal or shot)",
+        "Goal awarded automatically to attacking team"
+      ],
+      "correct_index": 2,
+      "explanation": "When a defender makes their body unnaturally bigger with extended arm position not justified by body movement and handles the ball inside the penalty box, a Penalty Kick is awarded.",
+      "law_id": "LAW_14",
+      "linked_scenario_id": "penalty_area_handball"
+    },
+    {
+      "id": "quiz_attacker_immediate_handball_goal",
+      "question": "During a goalmouth scramble, a ricochet strikes a forward's completely natural arm tightly tucked at their side, and the forward immediately prods the ball into the net. Should the goal stand?",
+      "options": [
+        "Yes, because the arm was in a natural silhouette",
+        "No — direct free kick to defending team, because an attacker cannot score immediately after hand/arm contact",
+        "Yes, unless the defender appealed to VAR",
+        "Re-take via dropped ball inside the 6-yard box"
+      ],
+      "correct_index": 1,
+      "explanation": "IFAB Law 12 stipulates that it is an offence if a player scores in the opponents' goal directly from their hand/arm (even accidentally) or immediately after the ball touches their hand/arm.",
+      "law_id": "LAW_12",
+      "linked_scenario_id": "penalty_area_handball"
+    },
+    {
+      "id": "quiz_free_kick_direct_vs_indirect",
+      "question": "Which of the following infringements is restarted with an INDIRECT free kick rather than a Direct Free Kick?",
+      "options": [
+        "A careless trip by a defender 4 meters outside their penalty box",
+        "A defending handball outside the penalty area",
+        "An active offside offence caught by an attacker in the opponent half",
+        "A reckless tackle from behind on the halfway line"
+      ],
+      "correct_index": 2,
+      "explanation": "Under Law 11 & Law 13, offside offences always restart with an indirect free kick from where the offence occurred, whereas careless/reckless trips and handballs outside the box yield a Direct Free Kick.",
+      "law_id": "LAW_13",
+      "linked_scenario_id": "dogso_red_card"
+    },
+    {
+      "id": "quiz_whole_ball_goal_line",
+      "question": "With regulation FIFA ball radius 0.11m and goal line at `X = +52.50m`, a goalkeeper parries a shot at ball center `X = +52.55m, Y = 0.80m, Z = 0.0m`. Has a goal been scored?",
+      "options": [
+        "Yes — over half the ball crossed X = 52.50m",
+        "No — because 0.06m of the ball still overlaps the vertical plane of the goal line (`52.55 - 0.11 = 52.44 < 52.50`)",
+        "Yes — whenever the center of mass passes +52.50m",
+        "Only if the ball touches the goal net"
+      ],
+      "correct_index": 1,
+      "explanation": "Under IFAB Laws 9 & 10, the ENTIRE ball must pass completely over the goal line (`center > 52.50 + 0.11 = 52.61m`). At X = 52.55m, part of the sphere still overlaps the line.",
+      "law_id": "LAW_10",
+      "linked_scenario_id": null
+    }
+  ]
+}

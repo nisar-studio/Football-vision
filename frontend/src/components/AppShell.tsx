@@ -14,7 +14,11 @@ export function AppShell() {
         ? "arena"
         : location.pathname.startsWith("/historical")
           ? "historical"
-          : "overview"
+          : location.pathname.startsWith("/live")
+            ? "live"
+            : location.pathname.startsWith("/learn")
+              ? "learn"
+            : "overview"
     );
   }, [location.pathname, setActiveNav]);
 
@@ -114,6 +118,32 @@ export function AppShell() {
                 }
               >
                 Historical
+              </NavLink>
+              <NavLink
+                to="/live"
+                data-testid="nav-live"
+                className={({ isActive }) =>
+                  `rounded-md px-3 py-1.5 text-xs font-medium tracking-wide transition-colors ${
+                    isActive
+                      ? "border border-[#22C55E]/40 bg-[#22C55E]/15 text-white"
+                      : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                  }`
+                }
+              >
+                Live Centre
+              </NavLink>
+              <NavLink
+                to="/learn"
+                data-testid="nav-learn"
+                className={({ isActive }) =>
+                  `rounded-md px-3 py-1.5 text-xs font-medium tracking-wide transition-colors ${
+                    isActive
+                      ? "border border-[#00A3FF]/35 bg-[#00A3FF]/15 text-white"
+                      : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                  }`
+                }
+              >
+                Learn
               </NavLink>
             </nav>
           </div>
