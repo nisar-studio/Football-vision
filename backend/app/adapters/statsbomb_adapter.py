@@ -185,6 +185,7 @@ _ACTION_EVENT_TYPES: frozenset[str] = frozenset(
         "Pass",
         "Carry",
         "Shot",
+        "Own Goal For",
         "Goal Keeper",
         "Foul Committed",
         "Offside",
@@ -825,39 +826,61 @@ class StatsBombAdapter(BaseMatchAdapter):
         if len(spatial_events) <= MAX_REPLAY_ANCHORS:
             return list(range(len(spatial_events)))
 
-        scored_key_positions: list[int] = []
+        tier1_goals: list[int] = []
+        tier2_incidents: list[int] = []
+        tier3_shots: list[int] = []
+
         for idx, (_, ev) in enumerate(spatial_events):
             ev_type = str((ev.get("type") or {}).get("name") or "")
-            if ev_type == "Shot":
-                scored_key_positions.append(idx)
-            elif ev_type == "Offside":
-                scored_key_positions.append(idx)
-            elif ev_type == "Foul Committed":
+            period = int(ev.get("period") or 1)
+            if ev_type == "Own Goal For" and period <= 4:
+                tier1_goals.append(idx)
+            elif ev_type == "Shot":
+                outcome = str(((ev.get("shot") or {}).get("outcome") or {}).get("name") or "")
+                if outcome == "Goal" and period <= 4:
+                    tier1_goals.append(idx)
+                elif outcome in ("Saved", "Post") and period <= 4:
+                    tier2_incidents.append(idx)
+                else:
+                    tier3_shots.append(idx)
+            elif ev_type == "Offside" and period <= 4:
+                tier2_incidents.append(idx)
+            elif ev_type == "Foul Committed" and period <= 4:
                 fc = ev.get("foul_committed") or {}
                 if fc.get("penalty") or fc.get("card"):
-                    scored_key_positions.append(idx)
-            elif ev_type == "Goal Keeper":
+                    tier2_incidents.append(idx)
+            elif ev_type == "Goal Keeper" and period <= 4:
                 gk_type = str(((ev.get("goalkeeper") or {}).get("type") or {}).get("name") or "")
                 if "saved" in gk_type.lower():
-                    scored_key_positions.append(idx)
+                    tier2_incidents.append(idx)
 
-        selected_set: set[int] = set()
-        for key_idx in scored_key_positions:
-            for offset in range(-4, 2):
-                cand = key_idx + offset
-                if 0 <= cand < len(spatial_events):
-                    selected_set.add(cand)
-            if len(selected_set) >= MAX_REPLAY_ANCHORS:
-                break
+        selected_set: set[int] = set(tier1_goals[:MAX_REPLAY_ANCHORS])
+
+        def _expand_tier(indices: Sequence[int], window: range) -> None:
+            for key_idx in indices:
+                if len(selected_set) >= MAX_REPLAY_ANCHORS:
+                    return
+                if key_idx not in selected_set:
+                    selected_set.add(key_idx)
+                for offset in window:
+                    if len(selected_set) >= MAX_REPLAY_ANCHORS:
+                        return
+                    cand = key_idx + offset
+                    if 0 <= cand < len(spatial_events):
+                        selected_set.add(cand)
+
+        _expand_tier(tier1_goals, range(-3, 1))
+        _expand_tier(tier2_incidents, range(-3, 2))
+        _expand_tier(tier3_shots, range(-2, 1))
 
         if len(selected_set) < min(40, len(spatial_events)):
             step = max(1, len(spatial_events) // min(MAX_REPLAY_ANCHORS, len(spatial_events)))
             for idx in range(0, len(spatial_events), step):
-                selected_set.add(idx)
                 if len(selected_set) >= MAX_REPLAY_ANCHORS:
                     break
+                selected_set.add(idx)
 
-        return sorted(selected_set)[:MAX_REPLAY_ANCHORS]
+        return sorted(selected_set)
 
     def _build_replay_anchors(
         self,
@@ -1044,10 +1067,15 @@ class StatsBombAdapter(BaseMatchAdapter):
             if isinstance(raw_xg, (int, float)) and math.isfinite(raw_xg):
                 xg = round(_clamp(float(raw_xg), 0.0, 1.0), 4)
             action_anim = AnimationState.SHOOT
-            if outcome_name == "Goal":
+            period = int(ev.get("period") or 1)
+            if outcome_name == "Goal" and period <= 4:
                 event_type = MatchEventType.GOAL
                 is_key_incident = True
                 description = f"{player_name} — GOAL (StatsBomb xG {xg or 0.0:.2f})"
+            elif outcome_name == "Goal" and period > 4:
+                event_type = MatchEventType.SHOT
+                is_key_incident = True
+                description = f"{player_name} — Penalty Shootout Goal (StatsBomb xG {xg or 0.0:.2f})"
             else:
                 event_type = MatchEventType.SHOT
                 is_key_incident = (xg is not None and xg >= 0.25) or outcome_name in (
@@ -1055,6 +1083,10 @@ class StatsBombAdapter(BaseMatchAdapter):
                     "Post",
                 )
                 description = f"{player_name} — Shot ({outcome_name})"
+        elif raw_type == "Own Goal For":
+            event_type = MatchEventType.GOAL
+            is_key_incident = True
+            description = f"{player_name} — Own Goal"
         elif raw_type == "Goal Keeper":
             gk_data = ev.get("goalkeeper") or {}
             gk_type = str(((gk_data.get("type") or {}).get("name") or "Action"))
