@@ -1,5 +1,9 @@
 import type { AIExplainAPIResponse, AIExplainRequest } from "../types/ai";
 import type { MatchAnalytics } from "../types/analytics";
+import type {
+  LearningModulesResponse,
+  LearningQuizzesResponse,
+} from "../types/learning";
 import type { LiveFeedResponse, LiveMatchDetail } from "../types/live";
 import type {
   HealthResponse,
@@ -300,5 +304,26 @@ export async function getLiveMatchDetail(
 export function getLiveMatchWsUrl(externalId: string): string {
   return getWebSocketUrl(
     `/api/v1/ws/live/${encodeURIComponent(externalId)}`
+  );
+}
+
+
+export async function getLearningModules(
+  signal?: AbortSignal
+): Promise<LearningModulesResponse> {
+  return requestJson<LearningModulesResponse>(
+    "/api/v1/learning/modules",
+    { method: "GET", signal },
+    10000
+  );
+}
+
+export async function getLearningQuizzes(
+  signal?: AbortSignal
+): Promise<LearningQuizzesResponse> {
+  return requestJson<LearningQuizzesResponse>(
+    "/api/v1/learning/quizzes",
+    { method: "GET", signal },
+    10000
   );
 }
