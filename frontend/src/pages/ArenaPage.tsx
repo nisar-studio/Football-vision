@@ -357,7 +357,7 @@ export function ArenaPage() {
 
         {/* Top-left compact pitch pill (desktop only when Rule Vision panel is closed) */}
         {!activeIncident ? (
-          <div className="pointer-events-none absolute left-3 top-3 hidden xl:block">
+          <div className="pointer-events-none absolute left-3 top-11 hidden xl:block">
             <span className="fv-glass fv-telemetry rounded-full px-3 py-1 text-[10px] text-zinc-300">
               105m × 68m FIFA PITCH
             </span>

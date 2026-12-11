@@ -40,12 +40,23 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    @staticmethod
+    def _normalize_origin(raw: str) -> str:
+        cleaned = raw.strip()
+        if cleaned and cleaned != "*":
+            return cleaned.rstrip("/")
+        return cleaned
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: Any) -> list[str]:
         """Accept either a JSON array or a comma-separated string of origins."""
         if isinstance(value, list):
-            return [str(origin).strip() for origin in value if str(origin).strip()]
+            return [
+                normalized
+                for item in value
+                if (normalized := cls._normalize_origin(str(item)))
+            ]
         if isinstance(value, str):
             stripped = value.strip()
             if not stripped:
@@ -54,8 +65,16 @@ class Settings(BaseSettings):
                 parsed = json.loads(stripped)
                 if not isinstance(parsed, list):
                     raise ValueError("CORS_ORIGINS JSON value must be a list")
-                return [str(origin).strip() for origin in parsed if str(origin).strip()]
-            return [origin.strip() for origin in stripped.split(",") if origin.strip()]
+                return [
+                    normalized
+                    for item in parsed
+                    if (normalized := cls._normalize_origin(str(item)))
+                ]
+            return [
+                normalized
+                for item in stripped.split(",")
+                if (normalized := cls._normalize_origin(item))
+            ]
         raise ValueError("Invalid CORS_ORIGINS configuration")
 
 

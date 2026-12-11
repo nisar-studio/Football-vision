@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:prod": "node scripts/verify-no-secrets.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
