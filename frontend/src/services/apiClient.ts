@@ -1,3 +1,4 @@
+import type { AIExplainAPIResponse, AIExplainRequest } from "../types/ai";
 import type { MatchAnalytics } from "../types/analytics";
 import type {
   HealthResponse,
@@ -12,6 +13,16 @@ import type {
 } from "../types/matchContract";
 
 const DEFAULT_API_BASE_URL = "http://localhost:8000";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
 
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL;
@@ -63,7 +74,7 @@ async function requestJson<T>(
       } catch {
         // Keep status-based message when body is non-JSON.
       }
-      throw new Error(detail);
+      throw new ApiError(detail, response.status);
     }
 
     return (await response.json()) as T;
@@ -201,5 +212,23 @@ export async function getIncidentDetail(
     `/api/v1/matches/${encodeURIComponent(matchId)}/incidents/${encodeURIComponent(eventId)}`,
     { method: "GET", signal },
     10000
+  );
+}
+
+export async function explainMatchWithAI(
+  payload: AIExplainRequest,
+  signal?: AbortSignal
+): Promise<AIExplainAPIResponse> {
+  return requestJson<AIExplainAPIResponse>(
+    "/api/v1/ai/explain",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal,
+    },
+    35000
   );
 }

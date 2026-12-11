@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { fetchApiHealth } from "../services/apiClient";
+import type { AIExplainAPIResponse } from "../types/ai";
 import type {
   MatchAnalytics,
   TacticalOverlayFlags,
@@ -9,6 +10,19 @@ import type { HealthResponse, IncidentDetail } from "../types/matchContract";
 
 export type ApiStatus = "checking" | "online" | "offline";
 export type ActiveNav = "overview" | "arena";
+
+export interface AIExchangeEntry {
+  id: string;
+  matchId: string;
+  eventId: string | null;
+  question: string;
+  response: AIExplainAPIResponse;
+}
+
+export interface AIErrorState {
+  status?: number;
+  message: string;
+}
 
 const DEFAULT_TACTICAL_OVERLAYS: TacticalOverlayFlags = {
   heatmap: false,
@@ -30,6 +44,10 @@ interface UIState {
   tacticalScope: TacticalScope;
   matchAnalytics: MatchAnalytics | null;
   isAnalyticsLoading: boolean;
+  aiDrawerOpen: boolean;
+  aiHistory: AIExchangeEntry[];
+  isAiLoading: boolean;
+  aiError: AIErrorState | null;
   setApiStatus: (status: ApiStatus) => void;
   setActiveNav: (nav: ActiveNav) => void;
   selectPlayer: (id: string | null) => void;
@@ -45,6 +63,12 @@ interface UIState {
   setTacticalScope: (scope: TacticalScope) => void;
   setMatchAnalytics: (analytics: MatchAnalytics | null) => void;
   setAnalyticsLoading: (loading: boolean) => void;
+  setAiDrawerOpen: (open: boolean) => void;
+  toggleAiDrawer: () => void;
+  setAiLoading: (loading: boolean) => void;
+  setAiError: (error: AIErrorState | null) => void;
+  appendAiExchange: (entry: AIExchangeEntry) => void;
+  clearAiHistory: () => void;
   checkApiHealth: () => Promise<void>;
 }
 
@@ -61,6 +85,10 @@ export const useUIStore = create<UIState>((set) => ({
   tacticalScope: "HOME",
   matchAnalytics: null,
   isAnalyticsLoading: false,
+  aiDrawerOpen: false,
+  aiHistory: [],
+  isAiLoading: false,
+  aiError: null,
 
   setApiStatus: (apiStatus) => set({ apiStatus }),
 
@@ -106,10 +134,20 @@ export const useUIStore = create<UIState>((set) => ({
   toggleRuleOverlays: () =>
     set((state) => ({ showRuleOverlays: !state.showRuleOverlays })),
 
-  setTacticalPanelOpen: (tacticalPanelOpen) => set({ tacticalPanelOpen }),
+  setTacticalPanelOpen: (open) =>
+    set((state) => ({
+      tacticalPanelOpen: open,
+      aiDrawerOpen: open ? false : state.aiDrawerOpen,
+    })),
 
   toggleTacticalPanel: () =>
-    set((state) => ({ tacticalPanelOpen: !state.tacticalPanelOpen })),
+    set((state) => {
+      const next = !state.tacticalPanelOpen;
+      return {
+        tacticalPanelOpen: next,
+        aiDrawerOpen: next ? false : state.aiDrawerOpen,
+      };
+    }),
 
   setTacticalOverlays: (overlays) =>
     set((state) => ({
@@ -133,6 +171,33 @@ export const useUIStore = create<UIState>((set) => ({
     set({ matchAnalytics, isAnalyticsLoading: false }),
 
   setAnalyticsLoading: (isAnalyticsLoading) => set({ isAnalyticsLoading }),
+
+  setAiDrawerOpen: (open) =>
+    set((state) => ({
+      aiDrawerOpen: open,
+      tacticalPanelOpen: open ? false : state.tacticalPanelOpen,
+    })),
+
+  toggleAiDrawer: () =>
+    set((state) => {
+      const next = !state.aiDrawerOpen;
+      return {
+        aiDrawerOpen: next,
+        tacticalPanelOpen: next ? false : state.tacticalPanelOpen,
+      };
+    }),
+
+  setAiLoading: (isAiLoading) => set({ isAiLoading }),
+
+  setAiError: (aiError) => set({ aiError }),
+
+  appendAiExchange: (entry) =>
+    set((state) => ({
+      aiHistory: [...state.aiHistory, entry],
+      aiError: null,
+    })),
+
+  clearAiHistory: () => set({ aiHistory: [], aiError: null }),
 
   checkApiHealth: async () => {
     try {

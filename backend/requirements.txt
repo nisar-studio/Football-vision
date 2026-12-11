@@ -8,3 +8,5 @@ aiosqlite
 alembic
 pytest
 httpx
+google-genai
+slowapi

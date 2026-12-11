@@ -114,6 +114,11 @@ class Match(Base):
         cascade="all, delete-orphan",
         uselist=False,
     )
+    ai_explanations: Mapped[list["AIExplanation"]] = relationship(
+        back_populates="match",
+        cascade="all, delete-orphan",
+        order_by="AIExplanation.created_at.desc()",
+    )
 
 
 class MatchPlayer(Base):
@@ -200,7 +205,9 @@ class MatchEventRecord(Base):
     secondary_player_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     position_json: Mapped[dict[str, Any] | None] = mapped_column(JSONPayload, nullable=True)
     xg: Mapped[float | None] = mapped_column(Float, nullable=True)
-    is_key_incident: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    is_key_incident: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     verdict_json: Mapped[dict[str, Any] | None] = mapped_column(JSONPayload, nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     data_source: Mapped[str] = mapped_column(
@@ -252,3 +259,37 @@ class MatchAnalytics(Base):
     )
 
     match: Mapped["Match"] = relationship(back_populates="analytics")
+
+
+class AIExplanation(Base):
+    """Cached, auditable AI analyst explanations grounded in deterministic evidence packets."""
+
+    __tablename__ = "ai_explanations"
+    __table_args__ = (
+        Index(
+            "ix_ai_explanations_match_event_hash",
+            "match_id",
+            "event_id",
+            "question_hash",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[str] = mapped_column(
+        String(96),
+        ForeignKey("matches.match_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    event_id: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    question_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_packet: Mapped[dict[str, Any]] = mapped_column(JSONPayload, nullable=False)
+    response_payload: Mapped[dict[str, Any]] = mapped_column(JSONPayload, nullable=False)
+    model_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    match: Mapped["Match"] = relationship(back_populates="ai_explanations")

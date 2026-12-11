@@ -16,6 +16,7 @@ export function PlayerInspectorCard({
   const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
   const selectPlayer = useUIStore((state) => state.selectPlayer);
   const tacticalPanelOpen = useUIStore((state) => state.tacticalPanelOpen);
+  const aiDrawerOpen = useUIStore((state) => state.aiDrawerOpen);
   const cameraPreset = usePlaybackStore((state) => state.cameraPreset);
   const setCameraPreset = usePlaybackStore((state) => state.setCameraPreset);
   const activeMatchDetail = usePlaybackStore((state) => state.activeMatchDetail);
@@ -68,8 +69,9 @@ export function PlayerInspectorCard({
         : "IDLE";
 
   // Dock safely beside TacticalPanel on wide desktop and auto-collapse below xl
-  const layoutClass = tacticalPanelOpen
-    ? "hidden xl:block xl:right-[364px] xl:top-16 w-64"
+  const rightDrawerOpen = tacticalPanelOpen || aiDrawerOpen;
+  const layoutClass = rightDrawerOpen
+    ? "hidden xl:block xl:right-[384px] xl:top-16 w-64"
     : "right-4 top-16 w-72";
 
   return (

@@ -3,10 +3,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
-from app.api.v1 import matches_router, rules_router
+from app.api.v1 import ai_router, matches_router, rules_router
 from app.core.config import settings
 from app.core.database import dispose_db, init_db
+from app.core.rate_limit import limiter
 from app.schemas.match_contract import HealthResponse
 
 
@@ -27,6 +30,12 @@ def create_app() -> FastAPI:
         description="Unified Match Data Contract (UMDC) backend for Football Vision.",
         version=settings.app_version,
         lifespan=_lifespan,
+    )
+
+    application.state.limiter = limiter
+    application.add_exception_handler(
+        RateLimitExceeded,
+        _rate_limit_exceeded_handler,  # type: ignore[arg-type]
     )
 
     application.add_middleware(
@@ -52,6 +61,7 @@ def create_app() -> FastAPI:
 
     application.include_router(matches_router, prefix=settings.api_v1_prefix)
     application.include_router(rules_router, prefix=settings.api_v1_prefix)
+    application.include_router(ai_router, prefix=settings.api_v1_prefix)
 
     return application
 

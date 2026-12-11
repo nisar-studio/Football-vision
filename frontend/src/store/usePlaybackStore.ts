@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { FSMAnimationState } from "../engine3d/entities/animationFSM";
 import {
+  ApiError,
+  explainMatchWithAI,
   getIncidentDetail,
   getMatchAnalytics,
   getMatchDetail,
@@ -11,6 +13,7 @@ import {
   runScenario,
   simulateMatch,
 } from "../services/apiClient";
+import type { AIExplainAPIResponse } from "../types/ai";
 import type {
   IncidentDetail,
   MatchDetailResponse,
@@ -57,6 +60,7 @@ export const playbackClockRef = {
 };
 
 let activeLoadAbortController: AbortController | null = null;
+let activeAiAbortController: AbortController | null = null;
 
 interface PlaybackState {
   // Camera & visualization controls
@@ -121,6 +125,10 @@ interface PlaybackState {
     options?: { freezeAtKeyFrame?: boolean }
   ) => Promise<IncidentDetail | null>;
   launchRuleScenario: (scenarioId: string) => Promise<MatchSummary | null>;
+  explainWithAI: (
+    question: string,
+    options?: { eventId?: string | null; tick?: number | null }
+  ) => Promise<AIExplainAPIResponse | null>;
 }
 
 export const usePlaybackStore = create<PlaybackState>((set, get) => ({
@@ -233,6 +241,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   loadMatch: async (matchId, options = {}) => {
     const { autoPlay = true, preserveIncident = false } = options;
     activeLoadAbortController?.abort();
+    activeAiAbortController?.abort();
     const controller = new AbortController();
     activeLoadAbortController = controller;
 
@@ -242,6 +251,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     }
     uiStore.setMatchAnalytics(null);
     uiStore.setAnalyticsLoading(true);
+    uiStore.clearAiHistory();
+    uiStore.setAiLoading(false);
 
     set({
       isLoadingMatch: true,
@@ -494,6 +505,82 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         rulesError: message,
         playbackError: message,
       });
+      return null;
+    }
+  },
+
+  explainWithAI: async (question, options = {}) => {
+    const trimmed = question.trim();
+    if (trimmed.length < 3) return null;
+
+    const uiStore = useUIStore.getState();
+    const activeMatchId = get().activeMatchId;
+    uiStore.setAiDrawerOpen(true);
+
+    if (!activeMatchId) {
+      uiStore.setAiError({
+        message: "Load or simulate a match first before asking the AI Analyst.",
+      });
+      return null;
+    }
+
+    if (!get().rulesCatalog) {
+      void get().fetchRulesCatalog();
+    }
+
+    activeAiAbortController?.abort();
+    const controller = new AbortController();
+    activeAiAbortController = controller;
+
+    const hz = Math.max(
+      1,
+      get().activeMatchDetail?.match.frame_rate_hz ?? frameBuffer.getFrameRateHz()
+    );
+    const eventId =
+      options.eventId !== undefined
+        ? options.eventId
+        : uiStore.activeIncident?.event.event_id ?? null;
+    const tick =
+      options.tick !== undefined
+        ? options.tick
+        : Math.max(0, Math.round(playbackClockRef.current * hz));
+
+    uiStore.setAiError(null);
+    uiStore.setAiLoading(true);
+
+    try {
+      const response = await explainMatchWithAI(
+        {
+          match_id: activeMatchId,
+          event_id: eventId,
+          tick,
+          question: trimmed,
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted || get().activeMatchId !== activeMatchId) {
+        return null;
+      }
+
+      useUIStore.getState().appendAiExchange({
+        id: `${activeMatchId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        matchId: activeMatchId,
+        eventId,
+        question: trimmed,
+        response,
+      });
+      useUIStore.getState().setAiLoading(false);
+      return response;
+    } catch (error) {
+      if (controller.signal.aborted) return null;
+      const status = error instanceof ApiError ? error.status : undefined;
+      const message =
+        error instanceof Error
+          ? error.message
+          : "AI analyst request failed unexpectedly.";
+      useUIStore.getState().setAiError({ status, message });
+      useUIStore.getState().setAiLoading(false);
       return null;
     }
   },
