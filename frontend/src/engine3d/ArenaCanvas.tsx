@@ -3,12 +3,14 @@ import {
   type ErrorInfo,
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { Canvas, type ThreeEvent, useFrame } from "@react-three/fiber";
+import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor } from "@react-three/drei";
+import { Activity, ChevronDown, ChevronUp } from "lucide-react";
 import * as THREE from "three";
 import {
   CameraPreset,
@@ -51,16 +53,32 @@ export interface SelectedPlayerTelemetry {
   animState: FSMAnimationState;
 }
 
+interface TelemetrySampleState {
+  fps: number | null;
+  drawCalls: number | null;
+}
+
+const QUALITY_TIER_LABEL: Record<GraphicsQuality, string> = {
+  [GraphicsQuality.HIGH]: "High",
+  [GraphicsQuality.MEDIUM]: "Medium",
+  [GraphicsQuality.LOW]: "Low",
+};
+
 function checkWebGLSupport(): boolean {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || !window.WebGLRenderingContext) {
     return false;
   }
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(
-      window.WebGLRenderingContext &&
-        (canvas.getContext("webgl2") || canvas.getContext("webgl"))
-    );
+    const ctx =
+      canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) ||
+      canvas.getContext("webgl");
+    if (!ctx) {
+      return false;
+    }
+    // Release the temporary probe context immediately so repeated mounts stay well under browser context limits.
+    ctx.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
   } catch {
     return false;
   }
@@ -95,6 +113,40 @@ class WebGLErrorBoundary extends Component<
     }
     return this.props.children;
   }
+}
+
+interface WebGLLifecycleHelperProps {
+  onContextLost: () => void;
+  onContextRestored: () => void;
+}
+
+function WebGLLifecycleHelper({
+  onContextLost,
+  onContextRestored,
+}: WebGLLifecycleHelperProps) {
+  const { gl } = useThree();
+
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const handleLost = (event: Event) => {
+      event.preventDefault();
+      onContextLost();
+    };
+    const handleRestored = () => {
+      onContextRestored();
+    };
+
+    canvas.addEventListener("webglcontextlost", handleLost);
+    canvas.addEventListener("webglcontextrestored", handleRestored);
+
+    return () => {
+      canvas.removeEventListener("webglcontextlost", handleLost);
+      canvas.removeEventListener("webglcontextrestored", handleRestored);
+      gl.renderLists.dispose();
+    };
+  }, [gl, onContextLost, onContextRestored]);
+
+  return null;
 }
 
 function PlaybackCoordinator() {
@@ -137,23 +189,30 @@ function PlaybackCoordinator() {
 
 interface TelemetryProbeProps {
   playersLayerRef: RefObject<PlayersLayerHandle | null>;
+  sampleEnabled: boolean;
   onTelemetrySample?: (fps: number, drawCalls: number) => void;
   onSelectedPlayerTelemetry?: (sample: SelectedPlayerTelemetry | null) => void;
 }
 
 function TelemetryProbe({
   playersLayerRef,
+  sampleEnabled,
   onTelemetrySample,
   onSelectedPlayerTelemetry,
 }: TelemetryProbeProps) {
   const framesRef = useRef(0);
   const lastFpsSampleRef = useRef(0);
   const lastPlayerSampleRef = useRef(0);
+  const onTelemetrySampleRef = useRef(onTelemetrySample);
+  const onSelectedPlayerTelemetryRef = useRef(onSelectedPlayerTelemetry);
+
+  onTelemetrySampleRef.current = onTelemetrySample;
+  onSelectedPlayerTelemetryRef.current = onSelectedPlayerTelemetry;
 
   useFrame((state) => {
     const elapsed = state.clock.elapsedTime;
 
-    if (onTelemetrySample) {
+    if (sampleEnabled && onTelemetrySampleRef.current) {
       framesRef.current += 1;
       if (elapsed - lastFpsSampleRef.current >= 0.5) {
         const fps = Math.round(
@@ -162,21 +221,24 @@ function TelemetryProbe({
         const drawCalls = state.gl.info.render.calls;
         framesRef.current = 0;
         lastFpsSampleRef.current = elapsed;
-        onTelemetrySample(fps, drawCalls);
+        onTelemetrySampleRef.current(fps, drawCalls);
       }
     }
 
-    if (onSelectedPlayerTelemetry && elapsed - lastPlayerSampleRef.current >= 0.1) {
+    if (
+      onSelectedPlayerTelemetryRef.current &&
+      elapsed - lastPlayerSampleRef.current >= 0.1
+    ) {
       lastPlayerSampleRef.current = elapsed;
       const selectedId = useUIStore.getState().selectedPlayerId;
       if (!selectedId) {
-        onSelectedPlayerTelemetry(null);
+        onSelectedPlayerTelemetryRef.current(null);
       } else {
         const group = playersLayerRef.current?.getPlayerGroup(selectedId);
         const animState =
           playersLayerRef.current?.getPlayerAnimationState(selectedId);
         if (group && animState) {
-          onSelectedPlayerTelemetry({
+          onSelectedPlayerTelemetryRef.current({
             playerId: selectedId,
             x: group.position.x,
             z: group.position.z,
@@ -191,11 +253,15 @@ function TelemetryProbe({
 }
 
 export interface ArenaCanvasProps {
+  showPerformancePill?: boolean;
+  defaultPerformancePillOpen?: boolean;
   onTelemetrySample?: (fps: number, drawCalls: number) => void;
   onSelectedPlayerTelemetry?: (sample: SelectedPlayerTelemetry | null) => void;
 }
 
 export function ArenaCanvas({
+  showPerformancePill = true,
+  defaultPerformancePillOpen = true,
   onTelemetrySample,
   onSelectedPlayerTelemetry,
 }: ArenaCanvasProps) {
@@ -207,6 +273,26 @@ export function ArenaCanvas({
   const setMatchAnalytics = useUIStore((state) => state.setMatchAnalytics);
   const playersLayerRef = useRef<PlayersLayerHandle | null>(null);
   const cameraDirectorRef = useRef<CameraDirectorHandle | null>(null);
+
+  const [perfPillOpen, setPerfPillOpen] = useState(defaultPerformancePillOpen);
+  const [perfTelemetry, setPerfTelemetry] = useState<TelemetrySampleState>({
+    fps: null,
+    drawCalls: null,
+  });
+
+  const handleTelemetrySample = useCallback(
+    (fps: number, drawCalls: number) => {
+      if (showPerformancePill && perfPillOpen) {
+        setPerfTelemetry((prev) =>
+          prev.fps === fps && prev.drawCalls === drawCalls
+            ? prev
+            : { fps, drawCalls }
+        );
+      }
+      onTelemetrySample?.(fps, drawCalls);
+    },
+    [onTelemetrySample, perfPillOpen, showPerformancePill]
+  );
 
   useEffect(() => {
     if (!activeMatchId) {
@@ -260,20 +346,14 @@ export function ArenaCanvas({
 
   const [webglAvailable] = useState(() => checkWebGLSupport());
   const [contextLost, setContextLost] = useState(false);
-  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    const canvas = glCanvasRef.current;
-    if (!canvas) return;
-    const handleLost = (event: Event) => {
-      event.preventDefault();
-      setContextLost(true);
-    };
-    canvas.addEventListener("webglcontextlost", handleLost);
-    return () => {
-      canvas.removeEventListener("webglcontextlost", handleLost);
-    };
-  }, [contextLost]);
+  const handleContextLost = useCallback(() => {
+    setContextLost(true);
+  }, []);
+
+  const handleContextRestored = useCallback(() => {
+    setContextLost(false);
+  }, []);
 
   const handleEmptyTurfClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 5) return;
@@ -304,6 +384,18 @@ export function ArenaCanvas({
     return fallback;
   }
 
+  const fpsColorClass =
+    perfTelemetry.fps === null
+      ? "bg-[#00A3FF]"
+      : perfTelemetry.fps >= 50
+        ? "bg-[#22C55E]"
+        : perfTelemetry.fps >= 30
+          ? "bg-amber-400"
+          : "bg-red-500";
+
+  const qualityLabel = QUALITY_TIER_LABEL[graphicsQuality];
+  const sampleEnabled = (showPerformancePill && perfPillOpen) || Boolean(onTelemetrySample);
+
   return (
     <WebGLErrorBoundary fallback={fallback}>
       <div
@@ -326,10 +418,12 @@ export function ArenaCanvas({
             toneMappingExposure: 1.05,
           }}
           onPointerMissed={() => selectPlayer(null)}
-          onCreated={({ gl }) => {
-            glCanvasRef.current = gl.domElement;
-          }}
         >
+          <WebGLLifecycleHelper
+            onContextLost={handleContextLost}
+            onContextRestored={handleContextRestored}
+          />
+
           <PerformanceMonitor
             onDecline={() => setAdaptiveDpr(1)}
             onIncline={() => setAdaptiveDpr(1.5)}
@@ -362,10 +456,57 @@ export function ArenaCanvas({
 
           <TelemetryProbe
             playersLayerRef={playersLayerRef}
-            onTelemetrySample={onTelemetrySample}
+            sampleEnabled={sampleEnabled}
+            onTelemetrySample={handleTelemetrySample}
             onSelectedPlayerTelemetry={onSelectedPlayerTelemetry}
           />
         </Canvas>
+
+        {showPerformancePill ? (
+          <div className="pointer-events-none absolute left-3 top-14 z-20 sm:top-3">
+            {perfPillOpen ? (
+              <div
+                data-testid="performance-telemetry-pill"
+                className="fv-glass fv-telemetry pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/12 px-2.5 py-1 text-[10px] text-zinc-200 shadow-[0_8px_24px_rgba(0,0,0,0.6)]"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${fpsColorClass}`}
+                />
+                <span>
+                  {perfTelemetry.fps !== null ? `${perfTelemetry.fps} FPS` : "-- FPS"}
+                </span>
+                <span className="text-zinc-500">·</span>
+                <span className="text-[#7DD3FC]">{qualityLabel}</span>
+                <span className="text-zinc-500">·</span>
+                <span>{perfTelemetry.drawCalls ?? "--"} Calls</span>
+                <button
+                  type="button"
+                  data-testid="performance-telemetry-toggle"
+                  aria-label="Collapse performance telemetry pill"
+                  aria-expanded={true}
+                  onClick={() => setPerfPillOpen(false)}
+                  className="ml-0.5 rounded-full p-0.5 text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <ChevronUp className="h-3 w-3" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="performance-telemetry-toggle"
+                aria-label="Expand performance telemetry pill"
+                aria-expanded={false}
+                onClick={() => setPerfPillOpen(true)}
+                className="fv-glass fv-telemetry pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/12 px-2.5 py-1 text-[10px] text-zinc-300 transition-colors hover:border-[#00A3FF]/45 hover:text-white"
+              >
+                <Activity className="h-3 w-3 text-[#22C55E]" />
+                <span>Perf · {qualityLabel}</span>
+                <ChevronDown className="h-3 w-3 text-zinc-400" />
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
     </WebGLErrorBoundary>
   );
