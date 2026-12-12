@@ -107,6 +107,9 @@ function buildHeatmapTexture(matrix: number[][]): THREE.CanvasTexture {
 
 export function HeatmapOverlay() {
   const enabled = useUIStore((state) => state.tacticalOverlays.heatmap);
+  const pitchControlEnabled = useUIStore(
+    (state) => state.tacticalOverlays.pitchControl
+  );
   const tacticalScope = useUIStore((state) => state.tacticalScope);
   const selectedPlayerId = useUIStore((state) => state.selectedPlayerId);
   const matchAnalytics = useUIStore((state) => state.matchAnalytics);
@@ -153,6 +156,11 @@ export function HeatmapOverlay() {
       sceneData.texture.dispose();
     };
   }, [sceneData]);
+
+  useEffect(() => {
+    if (!sceneData) return;
+    sceneData.material.opacity = pitchControlEnabled ? 0.34 : HEATMAP_OPACITY;
+  }, [sceneData, pitchControlEnabled]);
 
   if (!sceneData) {
     return null;

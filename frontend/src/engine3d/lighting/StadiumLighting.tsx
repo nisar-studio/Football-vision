@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { GraphicsQuality } from "../../store/usePlaybackStore";
 
@@ -14,6 +14,93 @@ const TOWER_CORNERS: TowerPose[] = [
   { position: [68, 0, 49], yaw: Math.atan2(-68, -49) },
 ];
 
+const BEAM_LENGTH = 58.0;
+const BEAM_TOP_RADIUS = 3.5;
+const BEAM_BOTTOM_RADIUS = 18.0;
+
+const VOLUMETRIC_BEAM_VERTEX = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vNormalView;
+varying vec3 vViewDir;
+
+void main() {
+  vUv = uv;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  vNormalView = normalize(normalMatrix * normal);
+  vViewDir = normalize(-mvPosition.xyz);
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
+const VOLUMETRIC_BEAM_FRAGMENT = /* glsl */ `
+precision highp float;
+
+uniform vec3 uColor;
+uniform float uOpacity;
+
+varying vec2 vUv;
+varying vec3 vNormalView;
+varying vec3 vViewDir;
+
+void main() {
+  // Soft silhouette falloff removes hard geometric cylinder edges
+  float facing = clamp(dot(normalize(vNormalView), normalize(vViewDir)), 0.0, 1.0);
+  float edgeFade = pow(facing, 1.55);
+
+  // Smooth fade from lamp face toward pitch air (vUv.y = 1 at tower, 0 toward turf)
+  float verticalFade = smoothstep(0.05, 0.84, vUv.y) * (1.0 - smoothstep(0.95, 1.0, vUv.y));
+
+  float alpha = uOpacity * edgeFade * verticalFade;
+  if (alpha <= 0.002) {
+    discard;
+  }
+
+  gl_FragColor = vec4(uColor, alpha);
+}
+`;
+
+interface BeamTransform {
+  key: string;
+  position: [number, number, number];
+  quaternion: [number, number, number, number];
+}
+
+function buildCornerBeamTransforms(): BeamTransform[] {
+  const up = new THREE.Vector3(0, 1, 0);
+  const head = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  const negDir = new THREE.Vector3();
+  const mid = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+
+  return TOWER_CORNERS.map((tower, idx) => {
+    const signX = tower.position[0] >= 0 ? 1 : -1;
+    const signZ = tower.position[2] >= 0 ? 1 : -1;
+
+    head.set(tower.position[0], 30.2, tower.position[2]);
+    target.set(signX * 14.0, 0.0, signZ * 8.5);
+    dir.copy(target).sub(head).normalize();
+    negDir.copy(dir).negate();
+
+    // Start beam right in front of the tilted lamp pod housing
+    head.addScaledVector(dir, 0.55);
+    mid.copy(head).addScaledVector(dir, BEAM_LENGTH * 0.5);
+    quat.setFromUnitVectors(up, negDir);
+
+    return {
+      key: `flood-beam-${idx}`,
+      position: [mid.x, mid.y, mid.z],
+      quaternion: [quat.x, quat.y, quat.z, quat.w],
+    };
+  });
+}
+
+interface VolumetricBeamAssets {
+  geometry: THREE.CylinderGeometry;
+  material: THREE.ShaderMaterial;
+}
+
 export interface StadiumLightingProps {
   graphicsQuality?: GraphicsQuality;
 }
@@ -22,8 +109,10 @@ export function StadiumLighting({
   graphicsQuality = GraphicsQuality.HIGH,
 }: StadiumLightingProps) {
   const shadowsEnabled = graphicsQuality !== GraphicsQuality.LOW;
+  const beamsEnabled = graphicsQuality !== GraphicsQuality.LOW;
   const shadowMapResolution: [number, number] =
     graphicsQuality === GraphicsQuality.HIGH ? [2048, 2048] : [1024, 1024];
+
   const mastsRef = useRef<THREE.InstancedMesh | null>(null);
   const banksRef = useRef<THREE.InstancedMesh | null>(null);
   const podsRef = useRef<THREE.InstancedMesh | null>(null);
@@ -31,6 +120,11 @@ export function StadiumLighting({
   const mastGeo = useMemo(() => new THREE.CylinderGeometry(0.42, 0.8, 30, 10), []);
   const bankGeo = useMemo(() => new THREE.BoxGeometry(6.8, 3.6, 0.45), []);
   const podGeo = useMemo(() => new THREE.BoxGeometry(1.25, 0.72, 0.25), []);
+  const beamTransforms = useMemo(() => buildCornerBeamTransforms(), []);
+
+  const [beamAssets, setBeamAssets] = useState<VolumetricBeamAssets | null>(
+    null
+  );
 
   useEffect(() => {
     const dummy = new THREE.Object3D();
@@ -83,6 +177,44 @@ export function StadiumLighting({
       podGeo.dispose();
     };
   }, [mastGeo, bankGeo, podGeo]);
+
+  useEffect(() => {
+    if (!beamsEnabled) {
+      setBeamAssets(null);
+      return;
+    }
+
+    const geometry = new THREE.CylinderGeometry(
+      BEAM_TOP_RADIUS,
+      BEAM_BOTTOM_RADIUS,
+      BEAM_LENGTH,
+      24,
+      1,
+      true
+    );
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color("#cbe7ff") },
+        uOpacity: {
+          value: graphicsQuality === GraphicsQuality.HIGH ? 0.118 : 0.09,
+        },
+      },
+      vertexShader: VOLUMETRIC_BEAM_VERTEX,
+      fragmentShader: VOLUMETRIC_BEAM_FRAGMENT,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
+
+    setBeamAssets({ geometry, material });
+
+    return () => {
+      geometry.dispose();
+      material.dispose();
+      setBeamAssets(null);
+    };
+  }, [beamsEnabled, graphicsQuality]);
 
   return (
     <group name="stadium-lighting-rig">
@@ -142,6 +274,21 @@ export function StadiumLighting({
           roughness={0.2}
         />
       </instancedMesh>
+
+      {/* Soft-edged volumetric floodlight cones (skipped automatically in LOW quality) */}
+      {beamAssets
+        ? beamTransforms.map((beam) => (
+            <mesh
+              key={beam.key}
+              name={beam.key}
+              position={beam.position}
+              quaternion={beam.quaternion}
+              geometry={beamAssets.geometry}
+              material={beamAssets.material}
+              renderOrder={8}
+            />
+          ))
+        : null}
     </group>
   );
 }
