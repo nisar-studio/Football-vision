@@ -46,6 +46,11 @@ const LAYER_CONTROLS: readonly LayerControlSpec[] = [
     label: "Shot Map",
     hint: "Geometric xG Markers",
   },
+  {
+    key: "pitchControl",
+    label: "Live Pitch Control",
+    hint: "60Hz Voronoi Dominance",
+  },
 ];
 
 const SCOPE_OPTIONS: readonly { value: TacticalScope; label: string }[] = [
@@ -171,7 +176,8 @@ export function TacticalPanel() {
     tacticalOverlays.heatmap ||
     tacticalOverlays.passingNetwork ||
     tacticalOverlays.movementTrails ||
-    tacticalOverlays.shotMap;
+    tacticalOverlays.shotMap ||
+    tacticalOverlays.pitchControl;
 
   const selectedPlayerInfo = selectedPlayerId
     ? playerLookup.get(selectedPlayerId)
@@ -308,7 +314,7 @@ export function TacticalPanel() {
           </p>
         ) : null}
 
-        {/* 4 Layer Toggle Switches */}
+        {/* Layer Toggle Switches */}
         <div className="space-y-1.5">
           {LAYER_CONTROLS.map((layer) => {
             const checked = tacticalOverlays[layer.key];

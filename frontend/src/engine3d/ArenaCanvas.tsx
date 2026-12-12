@@ -35,6 +35,7 @@ import { HeatmapOverlay } from "./overlays/HeatmapOverlay";
 import { MovementTrails } from "./overlays/MovementTrails";
 import { OffsidePlane } from "./overlays/OffsidePlane";
 import { PassingNetwork } from "./overlays/PassingNetwork";
+import { PitchControlOverlay } from "./overlays/PitchControlOverlay";
 import { ShotMapOverlay } from "./overlays/ShotMapOverlay";
 import type { FSMAnimationState } from "./entities/animationFSM";
 import { BallMesh } from "./entities/BallMesh";
@@ -436,6 +437,7 @@ export function ArenaCanvas({
           <StadiumShell />
           <PlaybackCoordinator />
 
+          {tacticalOverlays.pitchControl ? <PitchControlOverlay /> : null}
           {tacticalOverlays.heatmap ? <HeatmapOverlay /> : null}
           {tacticalOverlays.passingNetwork ? <PassingNetwork /> : null}
           {tacticalOverlays.movementTrails ? <MovementTrails /> : null}

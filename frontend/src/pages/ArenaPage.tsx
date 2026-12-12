@@ -161,7 +161,8 @@ export function ArenaPage() {
     Number(tacticalOverlays.heatmap) +
     Number(tacticalOverlays.passingNetwork) +
     Number(tacticalOverlays.movementTrails) +
-    Number(tacticalOverlays.shotMap);
+    Number(tacticalOverlays.shotMap) +
+    Number(tacticalOverlays.pitchControl);
 
   return (
     <div className="space-y-6">
