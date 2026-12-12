@@ -100,6 +100,7 @@ export interface TacticalOverlayFlags {
   movementTrails: boolean;
   shotMap: boolean;
   pitchControl: boolean;
+  shotArcs: boolean;
 }
 
 export type TacticalScope = "HOME" | "AWAY" | "SELECTED_PLAYER";

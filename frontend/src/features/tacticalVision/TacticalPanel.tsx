@@ -51,6 +51,11 @@ const LAYER_CONTROLS: readonly LayerControlSpec[] = [
     label: "Live Pitch Control",
     hint: "60Hz Voronoi Dominance",
   },
+  {
+    key: "shotArcs",
+    label: "3D Shot Arcs",
+    hint: "Flight Tube, Speed & xG",
+  },
 ];
 
 const SCOPE_OPTIONS: readonly { value: TacticalScope; label: string }[] = [
