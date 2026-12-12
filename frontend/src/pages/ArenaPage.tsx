@@ -8,6 +8,7 @@ import {
 import { FSMAnimationState } from "../engine3d/entities/animationFSM";
 import { STARTING_TWENTY_TWO } from "../engine3d/entities/formationPresets";
 import { PlaybackBar } from "../features/arena/PlaybackBar";
+import { GoalBroadcastBanner } from "../features/arena/GoalBroadcastBanner";
 import { PlayerInspectorCard } from "../features/arena/PlayerInspectorCard";
 import { ScoreboardHUD } from "../features/arena/ScoreboardHUD";
 import { IncidentReplayHUD } from "../features/ruleVision/IncidentReplayHUD";
@@ -390,7 +391,9 @@ export function ArenaPage() {
         <AIAnalystDrawer />
 
         {/* Bottom Floating Dock: Camera Presets + Match Playback Timeline Bar */}
+        {/* Bottom Floating Dock: Goal Broadcast Banner + Camera Presets + Playback Bar */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
+          <GoalBroadcastBanner />
           <nav
             aria-label="Camera presets"
             data-testid="camera-preset-bar"

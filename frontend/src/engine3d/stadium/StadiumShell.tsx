@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { usePlaybackStore } from "../../store/usePlaybackStore";
+import {
+  DataSourceType,
+  MatchEventType,
+  TeamSide,
+} from "../../types/matchContract";
 
 interface InstanceSpec {
   position: [number, number, number];
@@ -7,6 +14,10 @@ interface InstanceSpec {
   rotationY?: number;
   color?: string;
 }
+
+const LED_CANVAS_WIDTH = 1024;
+const LED_CANVAS_HEIGHT = 64;
+const GOAL_CELEBRATION_WINDOW_S = 3.5;
 
 function applyInstances(
   mesh: THREE.InstancedMesh | null,
@@ -33,51 +44,128 @@ function applyInstances(
   }
 }
 
-function createLedBoardTexture(repeatX: number): THREE.CanvasTexture {
-  const width = 512;
-  const height = 64;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+interface LedBannerSpec {
+  homeLabel: string;
+  awayLabel: string;
+  homeScore: number;
+  awayScore: number;
+  hasMatch: boolean;
+  dataSource: DataSourceType | null;
+  goalPulse: boolean;
+}
+
+function paintLedCanvas(canvas: HTMLCanvasElement, spec: LedBannerSpec): void {
   const ctx = canvas.getContext("2d");
+  if (!ctx) return;
 
-  if (ctx) {
-    ctx.fillStyle = "#070b12";
-    ctx.fillRect(0, 0, width, height);
+  const w = LED_CANVAS_WIDTH;
+  const h = LED_CANVAS_HEIGHT;
 
-    // Subtle dark-blue architectural LED borders and pulse blocks
-    ctx.fillStyle = "#0a1c33";
-    ctx.fillRect(0, 4, width, height - 8);
+  if (spec.goalPulse) {
+    ctx.fillStyle = "#06190f";
+    ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = "#00A3FF";
-    ctx.fillRect(0, 4, width, 3);
-    ctx.fillRect(0, height - 7, width, 3);
+    ctx.fillStyle = "#0a2a19";
+    ctx.fillRect(0, 5, w, h - 10);
 
-    // Subtle divider chevrons
-    ctx.fillStyle = "rgba(0, 163, 255, 0.25)";
-    for (let x = 20; x < width; x += 128) {
-      ctx.fillRect(x, 14, 3, height - 28);
+    // Crisp pitch-green top/bottom rails
+    ctx.fillStyle = "#22C55E";
+    ctx.fillRect(0, 3, w, 4);
+    ctx.fillRect(0, h - 7, w, 4);
+
+    ctx.fillStyle = "rgba(34, 197, 94, 0.35)";
+    for (let x = 24; x < w; x += 256) {
+      ctx.fillRect(x, 14, 3, h - 28);
     }
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "600 20px Inter, Segoe UI, sans-serif";
+    const scorePart = `${spec.homeLabel} ${spec.homeScore} - ${spec.awayScore} ${spec.awayLabel}`;
+    const line = `GOAL  •  ${scorePart}  •  FOOTBALL VISION`;
+
+    ctx.fillStyle = "#86EFAC";
+    ctx.font = "700 22px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("FOOTBALL VISION", width * 0.25, height / 2 + 1);
-
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "600 16px monospace";
-    ctx.fillText("UMDC · 105M × 68M", width * 0.75, height / 2 + 1);
+    ctx.fillText(line, w * 0.5, h * 0.5 + 1, w - 40);
+    return;
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(repeatX, 1);
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+  ctx.fillStyle = "#05070c";
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = "#0a111d";
+  ctx.fillRect(0, 5, w, h - 10);
+
+  // Restrained electric-blue top/bottom rails
+  ctx.fillStyle = "#00A3FF";
+  ctx.fillRect(0, 4, w, 3);
+  ctx.fillRect(0, h - 7, w, 3);
+
+  ctx.fillStyle = "rgba(0, 163, 255, 0.25)";
+  for (let x = 24; x < w; x += 256) {
+    ctx.fillRect(x, 14, 2, h - 28);
+  }
+
+  const centerSegment = spec.hasMatch
+    ? `${spec.homeLabel} ${spec.homeScore} - ${spec.awayScore} ${spec.awayLabel}`
+    : "UMDC 105M × 68M";
+
+  const leftText = "FOOTBALL VISION";
+  const rightText =
+    spec.dataSource === DataSourceType.HISTORICAL_RECONSTRUCTED
+      ? "HISTORICAL 360° • SEE BEYOND SCORE"
+      : "SEE THE GAME BEYOND THE SCORE";
+
+  ctx.textBaseline = "middle";
+
+  ctx.fillStyle = "#E4E4E7";
+  ctx.font = "700 20px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(leftText, w * 0.17, h * 0.5 + 1, w * 0.28);
+
+  ctx.fillStyle = "#38BDF8";
+  ctx.font = "700 21px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(centerSegment, w * 0.49, h * 0.5 + 1, w * 0.28);
+
+  ctx.fillStyle = "#A1A1AA";
+  ctx.font = "600 17px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(rightText, w * 0.81, h * 0.5 + 1, w * 0.32);
+}
+
+function createSharedLedAssets(): {
+  canvas: HTMLCanvasElement;
+  sideTex: THREE.CanvasTexture;
+  endTex: THREE.CanvasTexture;
+} {
+  const canvas = document.createElement("canvas");
+  canvas.width = LED_CANVAS_WIDTH;
+  canvas.height = LED_CANVAS_HEIGHT;
+
+  paintLedCanvas(canvas, {
+    homeLabel: "HOME",
+    awayLabel: "AWAY",
+    homeScore: 0,
+    awayScore: 0,
+    hasMatch: false,
+    dataSource: null,
+    goalPulse: false,
+  });
+
+  const makeTex = (repeatX: number): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.repeat.set(repeatX, 1);
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  return {
+    canvas,
+    sideTex: makeTex(3),
+    endTex: makeTex(2),
+  };
 }
 
 export function StadiumShell() {
@@ -91,13 +179,77 @@ export function StadiumShell() {
   const dugoutFrameRef = useRef<THREE.InstancedMesh | null>(null);
   const dugoutSeatsRef = useRef<THREE.InstancedMesh | null>(null);
 
+  // Primitive serialized selector guarantees StadiumShell re-renders and repaints
+  // the LED canvas strictly on discrete score, source, or goal-pulse transitions.
+  const ledSpecJson = usePlaybackStore((state) => {
+    const detail = state.activeMatchDetail;
+    const events = state.matchEvents;
+    const t = state.currentTime;
+
+    let homeScore = 0;
+    let awayScore = 0;
+    let goalPulse = false;
+
+    for (let i = 0; i < events.length; i += 1) {
+      const ev = events[i];
+      if (ev.event_type !== MatchEventType.GOAL) continue;
+      if (ev.match_clock_seconds <= t + 1e-6) {
+        if (ev.team === TeamSide.HOME) homeScore += 1;
+        else if (ev.team === TeamSide.AWAY) awayScore += 1;
+
+        if (t <= ev.match_clock_seconds + GOAL_CELEBRATION_WINDOW_S) {
+          goalPulse = true;
+        }
+      }
+    }
+
+    const rawHome = detail?.home_team.short_code ?? "HOME";
+    const rawAway = detail?.away_team.short_code ?? "AWAY";
+    const spec: LedBannerSpec = {
+      homeLabel: rawHome === "HOM" ? "HOME" : rawHome,
+      awayLabel: rawAway === "AWY" ? "AWAY" : rawAway,
+      homeScore,
+      awayScore,
+      hasMatch: detail !== null,
+      dataSource: detail?.data_source ?? null,
+      goalPulse,
+    };
+    return JSON.stringify(spec);
+  });
+
   // Shared unit geometries disposed cleanly on unmount
   const boxGeo = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
   const seatGeo = useMemo(() => new THREE.BoxGeometry(0.46, 0.44, 0.48), []);
-  const columnGeo = useMemo(() => new THREE.CylinderGeometry(0.45, 0.55, 1, 10), []);
+  const columnGeo = useMemo(
+    () => new THREE.CylinderGeometry(0.45, 0.55, 1, 10),
+    []
+  );
 
-  const sideLedTex = useMemo(() => createLedBoardTexture(6), []);
-  const endLedTex = useMemo(() => createLedBoardTexture(4), []);
+  const ledAssets = useMemo(() => createSharedLedAssets(), []);
+
+  const ledBannerSpec = useMemo<LedBannerSpec>(
+    () => JSON.parse(ledSpecJson) as LedBannerSpec,
+    [ledSpecJson]
+  );
+
+  const ledEmissiveColor = ledBannerSpec.goalPulse ? "#22C55E" : "#00A3FF";
+  const ledEmissiveIntensity = ledBannerSpec.goalPulse ? 0.68 : 0.44;
+  const scrollSpeedRef = useRef(0.055);
+  scrollSpeedRef.current = ledBannerSpec.goalPulse ? 0.11 : 0.055;
+
+  // Redraw shared 1024x64 LED canvas ONLY on discrete score/source/goal-pulse transitions
+  useEffect(() => {
+    paintLedCanvas(ledAssets.canvas, ledBannerSpec);
+    ledAssets.sideTex.needsUpdate = true;
+    ledAssets.endTex.needsUpdate = true;
+  }, [ledAssets, ledBannerSpec]);
+
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.1);
+    const step = dt * scrollSpeedRef.current;
+    ledAssets.sideTex.offset.x = (ledAssets.sideTex.offset.x + step) % 1;
+    ledAssets.endTex.offset.x = (ledAssets.endTex.offset.x + step) % 1;
+  });
 
   const layout = useMemo(() => {
     const risers: InstanceSpec[] = [];
@@ -167,7 +319,12 @@ export function StadiumShell() {
             r === 3
               ? accentRowColor
               : seatPalette[(r * 7 + s) % seatPalette.length];
-          seats.push({ position: seatPos, scale: [1, 1, 1], rotationY: rotY, color });
+          seats.push({
+            position: seatPos,
+            scale: [1, 1, 1],
+            rotationY: rotY,
+            color,
+          });
         }
       }
 
@@ -215,7 +372,12 @@ export function StadiumShell() {
             r === 2
               ? accentRowColor
               : seatPalette[(r * 5 + s) % seatPalette.length];
-          seats.push({ position: seatPos, scale: [1, 1, 1], rotationY: rotY, color });
+          seats.push({
+            position: seatPos,
+            scale: [1, 1, 1],
+            rotationY: rotY,
+            color,
+          });
         }
       }
 
@@ -344,10 +506,10 @@ export function StadiumShell() {
       boxGeo.dispose();
       seatGeo.dispose();
       columnGeo.dispose();
-      sideLedTex.dispose();
-      endLedTex.dispose();
+      ledAssets.sideTex.dispose();
+      ledAssets.endTex.dispose();
     };
-  }, [boxGeo, seatGeo, columnGeo, sideLedTex, endLedTex]);
+  }, [boxGeo, seatGeo, columnGeo, ledAssets]);
 
   return (
     <group name="stadium-architectural-shell">
@@ -415,54 +577,54 @@ export function StadiumShell() {
         <meshStandardMaterial color="#090b10" roughness={0.7} metalness={0.35} />
       </instancedMesh>
 
-      {/* Perimeter LED display faces (dark-blue Football Vision branding) */}
+      {/* Dynamic pitchside LED display faces driven by match score & goal state */}
       <mesh position={[-38.5, 0.49, -37.45]}>
         <planeGeometry args={[32.6, 0.82]} />
         <meshStandardMaterial
-          map={sideLedTex}
-          emissiveMap={sideLedTex}
-          emissive="#00A3FF"
-          emissiveIntensity={0.42}
+          map={ledAssets.sideTex}
+          emissiveMap={ledAssets.sideTex}
+          emissive={ledEmissiveColor}
+          emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
         />
       </mesh>
       <mesh position={[38.5, 0.49, -37.45]}>
         <planeGeometry args={[32.6, 0.82]} />
         <meshStandardMaterial
-          map={sideLedTex}
-          emissiveMap={sideLedTex}
-          emissive="#00A3FF"
-          emissiveIntensity={0.42}
+          map={ledAssets.sideTex}
+          emissiveMap={ledAssets.sideTex}
+          emissive={ledEmissiveColor}
+          emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
         />
       </mesh>
       <mesh position={[0, 0.49, 37.45]} rotation={[0, Math.PI, 0]}>
         <planeGeometry args={[109.4, 0.82]} />
         <meshStandardMaterial
-          map={sideLedTex}
-          emissiveMap={sideLedTex}
-          emissive="#00A3FF"
-          emissiveIntensity={0.42}
+          map={ledAssets.sideTex}
+          emissiveMap={ledAssets.sideTex}
+          emissive={ledEmissiveColor}
+          emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
         />
       </mesh>
       <mesh position={[-56.65, 0.49, 0]} rotation={[0, Math.PI / 2, 0]}>
         <planeGeometry args={[70.4, 0.82]} />
         <meshStandardMaterial
-          map={endLedTex}
-          emissiveMap={endLedTex}
-          emissive="#00A3FF"
-          emissiveIntensity={0.42}
+          map={ledAssets.endTex}
+          emissiveMap={ledAssets.endTex}
+          emissive={ledEmissiveColor}
+          emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
         />
       </mesh>
       <mesh position={[56.65, 0.49, 0]} rotation={[0, -Math.PI / 2, 0]}>
         <planeGeometry args={[70.4, 0.82]} />
         <meshStandardMaterial
-          map={endLedTex}
-          emissiveMap={endLedTex}
-          emissive="#00A3FF"
-          emissiveIntensity={0.42}
+          map={ledAssets.endTex}
+          emissiveMap={ledAssets.endTex}
+          emissive={ledEmissiveColor}
+          emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
         />
       </mesh>
