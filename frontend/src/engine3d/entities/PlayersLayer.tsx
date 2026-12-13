@@ -5,6 +5,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -25,7 +26,11 @@ import {
   type FormationPlayerSpec,
   STARTING_TWENTY_TWO,
 } from "./formationPresets";
-import { createSharedPlayerAssets, PlayerModel } from "./PlayerModel";
+import {
+  createSharedPlayerAssets,
+  PlayerModel,
+  type SharedPlayerAssets,
+} from "./PlayerModel";
 
 export interface PlayersLayerHandle {
   getPlayerGroup: (playerId: string) => THREE.Group | undefined;
@@ -60,7 +65,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
       Map<string, { bodyPivot: THREE.Group; glbMount: THREE.Group }>
     >(new Map());
     const lastSeekVersionRef = useRef(-1);
-    const sharedAssets = useMemo(() => createSharedPlayerAssets(), []);
+    const [sharedAssets, setSharedAssets] = useState<SharedPlayerAssets | null>(null);
     const animController = useMemo(() => new PlayerAnimationController(), []);
 
     const animTestMode = usePlaybackStore((state) => state.animTestMode);
@@ -134,9 +139,17 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
         cancelled = true;
         document.body.style.cursor = "auto";
         animController.dispose();
-        sharedAssets.dispose();
       };
-    }, [animController, sharedAssets]);
+    }, [animController]);
+
+    useEffect(() => {
+      const created = createSharedPlayerAssets();
+      setSharedAssets(created);
+      return () => {
+        created.dispose();
+        setSharedAssets(null);
+      };
+    }, []);
 
     useEffect(() => {
       if (activeMatchId) return;
@@ -292,6 +305,10 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
       },
       [animController]
     );
+
+    if (!sharedAssets) {
+      return null;
+    }
 
     return (
       <group name="players-layer">
