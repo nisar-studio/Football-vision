@@ -15,7 +15,11 @@ import {
   usePlaybackStore,
 } from "../../store/usePlaybackStore";
 import { useUIStore } from "../../store/useUIStore";
-import { AnimationState, TeamSide } from "../../types/matchContract";
+import {
+  AnimationState,
+  MatchEventType,
+  TeamSide,
+} from "../../types/matchContract";
 import {
   FSMAnimationState,
   PlayerAnimationController,
@@ -47,6 +51,19 @@ export interface PlayersLayerProps {
   showJerseyBadges?: boolean;
 }
 
+const TELEPORT_SNAP_SQ = 64.0;
+const KICK_IMPULSE_MAX_DIST_SQ = 1.6 * 1.6;
+
+interface MatchActionTrigger {
+  time: number;
+  kind: "PASS" | "SHOT" | "TACKLE" | "GK_REACT";
+  duration: number;
+  primaryId: string | null;
+  offendingId: string | null;
+  posX: number | null;
+  posZ: number | null;
+}
+
 function mapContractStateToFsm(
   contractState: AnimationState,
   isGoalkeeper: boolean
@@ -65,16 +82,83 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
       Map<string, { bodyPivot: THREE.Group; glbMount: THREE.Group }>
     >(new Map());
     const lastSeekVersionRef = useRef(-1);
-    const [sharedAssets, setSharedAssets] = useState<SharedPlayerAssets | null>(null);
+    const prevClockRef = useRef(0);
+    const prevBallRef = useRef({
+      valid: false,
+      x: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+    });
+    const [sharedAssets, setSharedAssets] = useState<SharedPlayerAssets | null>(
+      null
+    );
     const animController = useMemo(() => new PlayerAnimationController(), []);
 
     const animTestMode = usePlaybackStore((state) => state.animTestMode);
     const testPlayerId = usePlaybackStore((state) => state.testPlayerId);
     const testAnimState = usePlaybackStore((state) => state.testAnimState);
     const activeMatchId = usePlaybackStore((state) => state.activeMatchId);
+    const matchEvents = usePlaybackStore((state) => state.matchEvents);
     const activeMatchDetail = usePlaybackStore(
       (state) => state.activeMatchDetail
     );
+
+    const actionTriggers = useMemo<MatchActionTrigger[]>(() => {
+      const out: MatchActionTrigger[] = [];
+      for (let i = 0; i < matchEvents.length; i += 1) {
+        const ev = matchEvents[i];
+        if (ev.event_type === MatchEventType.PASS) {
+          out.push({
+            time: ev.match_clock_seconds,
+            kind: "PASS",
+            duration: 0.45,
+            primaryId: ev.primary_player_id ?? null,
+            offendingId: null,
+            posX: ev.position?.x ?? null,
+            posZ: ev.position?.z ?? null,
+          });
+        } else if (
+          ev.event_type === MatchEventType.SHOT ||
+          ev.event_type === MatchEventType.GOAL
+        ) {
+          out.push({
+            time: ev.match_clock_seconds,
+            kind: "SHOT",
+            duration: 0.45,
+            primaryId: ev.primary_player_id ?? null,
+            offendingId: null,
+            posX: ev.position?.x ?? null,
+            posZ: ev.position?.z ?? null,
+          });
+        } else if (
+          ev.event_type === MatchEventType.FOUL ||
+          ev.event_type === MatchEventType.TACKLE
+        ) {
+          out.push({
+            time: ev.match_clock_seconds,
+            kind: "TACKLE",
+            duration: 0.52,
+            primaryId: ev.primary_player_id ?? null,
+            offendingId: ev.verdict?.offending_player_id ?? null,
+            posX: ev.position?.x ?? null,
+            posZ: ev.position?.z ?? null,
+          });
+        } else if (ev.event_type === MatchEventType.SAVE) {
+          out.push({
+            time: ev.match_clock_seconds,
+            kind: "GK_REACT",
+            duration: 0.65,
+            primaryId: ev.primary_player_id ?? null,
+            offendingId: null,
+            posX: ev.position?.x ?? null,
+            posZ: ev.position?.z ?? null,
+          });
+        }
+      }
+      return out;
+    }, [matchEvents]);
 
     const activeSquad = useMemo<FormationPlayerSpec[]>(() => {
       if (!activeMatchDetail || activeMatchDetail.players.length === 0) {
@@ -152,6 +236,12 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     }, []);
 
     useEffect(() => {
+      animController.resetTransientActions();
+      prevBallRef.current.valid = false;
+      prevClockRef.current = playbackClockRef.current;
+    }, [activeMatchId, animController]);
+
+    useEffect(() => {
       if (activeMatchId) return;
 
       activeSquad.forEach((p) => {
@@ -181,48 +271,207 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           animController.setPlayerState(p.id, defaultState, 0);
         }
       });
-    }, [activeMatchId, activeSquad, animTestMode, testPlayerId, testAnimState, animController]);
+    }, [
+      activeMatchId,
+      activeSquad,
+      animTestMode,
+      testPlayerId,
+      testAnimState,
+      animController,
+    ]);
 
-    // Centralized 60Hz interpolation application, skeletal/procedural animation & selection halo
-    useFrame((state, delta) => {
+    // Centralized 60Hz interpolation application, athletic kinematics & selection halo
+    useFrame((state, rawDelta) => {
       const elapsed = state.clock.elapsedTime;
+      const clampedRawDt = Math.min(rawDelta, 0.1);
       const frame = SHARED_INTERPOLATED_FRAME;
 
       if (frame.valid) {
         const { isPlaying, playbackSpeed } = usePlaybackStore.getState();
+        const clockSec = playbackClockRef.current;
+        const prevClock = prevClockRef.current;
+        prevClockRef.current = clockSec;
+
+        const seekChanged =
+          lastSeekVersionRef.current !== playbackClockRef.seekVersion;
+        lastSeekVersionRef.current = playbackClockRef.seekVersion;
+        const scrubbedBackward = clockSec < prevClock - 0.05;
+        const jumpDelta = Math.abs(clockSec - prevClock);
+        const snapPose = seekChanged || jumpDelta > 0.35;
+
+        if (scrubbedBackward) {
+          animController.resetTransientActions();
+          prevBallRef.current.valid = false;
+        }
+
+        const bx = frame.ball.x;
+        const bz = frame.ball.z;
+
+        const triggerGkShotReaction = (
+          targetX: number,
+          targetZ: number,
+          initialElapsed: number
+        ) => {
+          gkPlayerIds.forEach((gkId) => {
+            const gk = frame.players.get(gkId);
+            if (!gk) return;
+            if (Math.abs(targetX - gk.x) > 32) return;
+            const localLeft =
+              (targetX - gk.x) * Math.cos(gk.yaw) -
+              (targetZ - gk.z) * Math.sin(gk.yaw);
+            animController.triggerAction(
+              gkId,
+              "GK_REACT",
+              0.65,
+              localLeft,
+              initialElapsed
+            );
+          });
+        };
 
         frame.players.forEach((pf) => {
           const group = playerGroupsRef.current.get(pf.playerId);
+          let teleported = snapPose;
           if (group) {
+            const dxPos = pf.x - group.position.x;
+            const dzPos = pf.z - group.position.z;
+            if (dxPos * dxPos + dzPos * dzPos > TELEPORT_SNAP_SQ) {
+              teleported = true;
+            }
             group.position.set(pf.x, 0, pf.z);
-            group.rotation.y = pf.yaw;
           }
-          animController.setPlayerState(
+
+          animController.setPlayerMotion(
             pf.playerId,
             mapContractStateToFsm(
               pf.animationState,
               gkPlayerIds.has(pf.playerId) || pf.jerseyNumber === 1
             ),
-            pf.speed
+            pf.speed,
+            pf.yaw,
+            bx - pf.x,
+            bz - pf.z,
+            frame.ball.inPlay,
+            teleported
           );
         });
 
-        const seekChanged = lastSeekVersionRef.current !== playbackClockRef.seekVersion;
-        if (seekChanged) {
-          lastSeekVersionRef.current = playbackClockRef.seekVersion;
+        // Trigger verified PASS / SHOT / GOAL / FOUL / TACKLE / SAVE event poses
+        for (let i = 0; i < actionTriggers.length; i += 1) {
+          const ev = actionTriggers[i];
+          const crossedDuringPlay =
+            !scrubbedBackward && prevClock < ev.time && clockSec >= ev.time;
+          const insideSeekWindow =
+            snapPose &&
+            clockSec >= ev.time - 0.04 &&
+            clockSec <= ev.time + ev.duration;
+
+          if (!crossedDuringPlay && !insideSeekWindow) continue;
+
+          const initialAge = Math.max(0, clockSec - ev.time);
+          if (ev.kind === "PASS" || ev.kind === "SHOT") {
+            if (ev.primaryId) {
+              animController.triggerAction(
+                ev.primaryId,
+                ev.kind,
+                0.45,
+                1,
+                initialAge
+              );
+            }
+            if (ev.kind === "SHOT") {
+              triggerGkShotReaction(ev.posX ?? bx, ev.posZ ?? bz, initialAge);
+            }
+          } else if (ev.kind === "TACKLE") {
+            const targetId = ev.offendingId ?? ev.primaryId;
+            if (targetId) {
+              animController.triggerAction(
+                targetId,
+                "TACKLE",
+                0.52,
+                1,
+                initialAge
+              );
+            }
+          } else if (ev.kind === "GK_REACT") {
+            triggerGkShotReaction(ev.posX ?? bx, ev.posZ ?? bz, initialAge);
+          }
         }
 
-        const animDelta = isPlaying
-          ? delta * playbackSpeed
-          : seekChanged
-            ? 0.05
-            : 0;
-
-        if (animDelta > 0) {
-          animController.update(animDelta, playbackClockRef.current);
+        // Fallback ball velocity impulse detection within 1.6m of kicker
+        const prevBall = prevBallRef.current;
+        if (prevBall.valid && isPlaying && !snapPose) {
+          const posJump = Math.hypot(bx - prevBall.x, bz - prevBall.z);
+          if (posJump < 6.0) {
+            const dvx = frame.ball.vx - prevBall.vx;
+            const dvy = frame.ball.vy - prevBall.vy;
+            const dvz = frame.ball.vz - prevBall.vz;
+            const impulse = Math.hypot(dvx, dvy, dvz);
+            const currSpeed = Math.hypot(
+              frame.ball.vx,
+              frame.ball.vy,
+              frame.ball.vz
+            );
+            if (impulse > 7.2 && currSpeed >= 5.2 && frame.ball.y <= 1.6) {
+              let kickerId: string | null = null;
+              let bestDistSq = KICK_IMPULSE_MAX_DIST_SQ;
+              frame.players.forEach((pf) => {
+                const dx = pf.x - bx;
+                const dz = pf.z - bz;
+                const dSq = dx * dx + dz * dz;
+                if (dSq <= bestDistSq) {
+                  bestDistSq = dSq;
+                  kickerId = pf.playerId;
+                }
+              });
+              if (kickerId) {
+                animController.triggerAction(
+                  kickerId,
+                  currSpeed >= 18 ? "SHOT" : "PASS",
+                  0.45,
+                  1
+                );
+              }
+              if (currSpeed >= 18) {
+                triggerGkShotReaction(bx, bz, 0);
+              }
+            }
+          }
         }
+
+        prevBall.valid = true;
+        prevBall.x = bx;
+        prevBall.z = bz;
+        prevBall.vx = frame.ball.vx;
+        prevBall.vy = frame.ball.vy;
+        prevBall.vz = frame.ball.vz;
+
+        // GK reactive crouch/dive tracking when a fast shot enters either penalty area
+        if (
+          isPlaying &&
+          Math.abs(bx) > 35 &&
+          Math.hypot(frame.ball.vx, frame.ball.vz) > 12
+        ) {
+          gkPlayerIds.forEach((gkId) => {
+            const gk = frame.players.get(gkId);
+            if (!gk) return;
+            if (
+              Math.sign(gk.x) === Math.sign(bx) &&
+              Math.sign(frame.ball.vx) === Math.sign(gk.x)
+            ) {
+              const localLeft =
+                (bx - gk.x) * Math.cos(gk.yaw) -
+                (bz - gk.z) * Math.sin(gk.yaw);
+              animController.triggerAction(gkId, "GK_REACT", 0.55, localLeft, 0);
+            }
+          });
+        }
+
+        const matchDt = isPlaying ? clampedRawDt * playbackSpeed : 0;
+        animController.updatePlayback(matchDt, clampedRawDt, clockSec, snapPose);
       } else {
-        animController.update(delta, elapsed);
+        prevBallRef.current.valid = false;
+        animController.updatePlayback(clampedRawDt, clampedRawDt, elapsed, false);
       }
 
       const selId = useUIStore.getState().selectedPlayerId;
