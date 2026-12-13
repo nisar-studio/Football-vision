@@ -46,6 +46,7 @@ import {
 } from "./entities/PlayersLayer";
 import { StadiumLighting } from "./lighting/StadiumLighting";
 import { Pitch } from "./stadium/Pitch";
+import { StadiumCrowd } from "./stadium/StadiumCrowd";
 import { StadiumShell } from "./stadium/StadiumShell";
 
 export interface SelectedPlayerTelemetry {
@@ -435,7 +436,8 @@ export function ArenaCanvas({
           <group onClick={handleEmptyTurfClick}>
             <Pitch />
           </group>
-          <StadiumShell />
+          <StadiumShell graphicsQuality={graphicsQuality} />
+          <StadiumCrowd graphicsQuality={graphicsQuality} />
           <PlaybackCoordinator />
 
           {tacticalOverlays.pitchControl ? <PitchControlOverlay /> : null}
