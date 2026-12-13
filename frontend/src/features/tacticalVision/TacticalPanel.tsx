@@ -56,6 +56,11 @@ const LAYER_CONTROLS: readonly LayerControlSpec[] = [
     label: "3D Shot Arcs",
     hint: "Flight Tube, Speed & xG",
   },
+  {
+    key: "defensiveLines",
+    label: "Defensive Block Lines",
+    hint: "Live Back-4 & Midfield Elasticity",
+  },
 ];
 
 const SCOPE_OPTIONS: readonly { value: TacticalScope; label: string }[] = [
@@ -182,7 +187,8 @@ export function TacticalPanel() {
     tacticalOverlays.passingNetwork ||
     tacticalOverlays.movementTrails ||
     tacticalOverlays.shotMap ||
-    tacticalOverlays.pitchControl;
+    tacticalOverlays.pitchControl ||
+    tacticalOverlays.defensiveLines;
 
   const selectedPlayerInfo = selectedPlayerId
     ? playerLookup.get(selectedPlayerId)

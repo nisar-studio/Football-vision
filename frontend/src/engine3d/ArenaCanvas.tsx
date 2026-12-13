@@ -30,12 +30,14 @@ import {
   CameraDirector,
   type CameraDirectorHandle,
 } from "./camera/CameraDirector";
+import { DefensiveLinesOverlay } from "./overlays/DefensiveLinesOverlay";
 import { FoulMarker } from "./overlays/FoulMarker";
 import { HeatmapOverlay } from "./overlays/HeatmapOverlay";
 import { MovementTrails } from "./overlays/MovementTrails";
 import { OffsidePlane } from "./overlays/OffsidePlane";
 import { PassingNetwork } from "./overlays/PassingNetwork";
 import { PitchControlOverlay } from "./overlays/PitchControlOverlay";
+import { PossessionEffects } from "./overlays/PossessionEffects";
 import { ShotArcOverlay } from "./overlays/ShotArcOverlay";
 import { ShotMapOverlay } from "./overlays/ShotMapOverlay";
 import type { FSMAnimationState } from "./entities/animationFSM";
@@ -44,7 +46,9 @@ import {
   PlayersLayer,
   type PlayersLayerHandle,
 } from "./entities/PlayersLayer";
+import { StadiumAtmosphereParticles } from "./lighting/StadiumAtmosphereParticles";
 import { StadiumLighting } from "./lighting/StadiumLighting";
+import { CornerFlags } from "./pitch/CornerFlags";
 import { Pitch } from "./stadium/Pitch";
 import { StadiumCrowd } from "./stadium/StadiumCrowd";
 import { StadiumShell } from "./stadium/StadiumShell";
@@ -433,14 +437,17 @@ export function ArenaCanvas({
           />
 
           <StadiumLighting graphicsQuality={graphicsQuality} />
+          <StadiumAtmosphereParticles graphicsQuality={graphicsQuality} />
           <group onClick={handleEmptyTurfClick}>
             <Pitch />
           </group>
+          <CornerFlags />
           <StadiumShell graphicsQuality={graphicsQuality} />
           <StadiumCrowd graphicsQuality={graphicsQuality} />
           <PlaybackCoordinator />
 
           {tacticalOverlays.pitchControl ? <PitchControlOverlay /> : null}
+          {tacticalOverlays.defensiveLines ? <DefensiveLinesOverlay /> : null}
           {tacticalOverlays.heatmap ? <HeatmapOverlay /> : null}
           {tacticalOverlays.passingNetwork ? <PassingNetwork /> : null}
           {tacticalOverlays.movementTrails ? <MovementTrails /> : null}
@@ -452,6 +459,7 @@ export function ArenaCanvas({
             showJerseyBadges={showJerseyBadges}
           />
 
+          <PossessionEffects />
           <BallMesh />
           <OffsidePlane />
           <FoulMarker />
