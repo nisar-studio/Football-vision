@@ -4,8 +4,8 @@ import { useUIStore } from "../../store/useUIStore";
 import type { ShotOutcome } from "../../types/analytics";
 import { TeamSide } from "../../types/matchContract";
 
-const SHOT_Y = 0.052;
-const TRAJECTORY_Y = 0.048;
+const SHOT_Y = 0.05;
+const TRAJECTORY_Y = 0.049;
 
 const OUTCOME_COLORS: Record<ShotOutcome, string> = {
   GOAL: "#22C55E",
@@ -187,7 +187,7 @@ export function ShotMapOverlay() {
             renderOrder={4}
           />
           <mesh
-            position={[0, 0.004, 0]}
+            position={[0, 0.001, 0]}
             rotation={[-Math.PI / 2, 0, 0]}
             scale={[radius, radius, 1]}
             geometry={sceneData.unitRingGeo}

@@ -228,7 +228,7 @@ function createSpectatorGeometry(): THREE.BufferGeometry {
   const headIndexed = new THREE.OctahedronGeometry(0.115, 0);
   headIndexed.scale(0.95, 1.15, 0.95);
   headIndexed.translate(0, 0.91, 0.015);
-  const head = headIndexed.toNonIndexed();
+  const head = headIndexed.index ? headIndexed.toNonIndexed() : headIndexed.clone();
   head.computeVertexNormals();
   headIndexed.dispose();
 

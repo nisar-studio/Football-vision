@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { GoalNet } from "../pitch/GoalNet";
 
@@ -40,6 +40,13 @@ interface CylinderSpec {
   radius: number;
   length: number;
   color: string;
+}
+
+interface PitchAssets {
+  turfTexture: THREE.CanvasTexture;
+  linePlaneGeo: THREE.PlaneGeometry;
+  spotCircleGeo: THREE.CircleGeometry;
+  unitCylinderGeo: THREE.CylinderGeometry;
 }
 
 function createPitchTurfTexture(): THREE.CanvasTexture {
@@ -128,12 +135,25 @@ export function Pitch() {
   const lineSegmentsRef = useRef<THREE.InstancedMesh | null>(null);
   const spotsRef = useRef<THREE.InstancedMesh | null>(null);
   const goalCylindersRef = useRef<THREE.InstancedMesh | null>(null);
+  const [pitchAssets, setPitchAssets] = useState<PitchAssets | null>(null);
 
-  const turfTexture = useMemo(() => createPitchTurfTexture(), []);
+  useEffect(() => {
+    const assets: PitchAssets = {
+      turfTexture: createPitchTurfTexture(),
+      linePlaneGeo: new THREE.PlaneGeometry(1, 1),
+      spotCircleGeo: new THREE.CircleGeometry(0.2, 24),
+      unitCylinderGeo: new THREE.CylinderGeometry(1, 1, 1, 16),
+    };
+    setPitchAssets(assets);
 
-  const linePlaneGeo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
-  const spotCircleGeo = useMemo(() => new THREE.CircleGeometry(0.2, 24), []);
-  const unitCylinderGeo = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, 16), []);
+    return () => {
+      assets.turfTexture.dispose();
+      assets.linePlaneGeo.dispose();
+      assets.spotCircleGeo.dispose();
+      assets.unitCylinderGeo.dispose();
+      setPitchAssets(null);
+    };
+  }, []);
 
   const lineSegments = useMemo<LineSegmentSpec[]>(() => {
     const segments: LineSegmentSpec[] = [
@@ -280,6 +300,8 @@ export function Pitch() {
   }, []);
 
   useEffect(() => {
+    if (!pitchAssets) return;
+
     const dummy = new THREE.Object3D();
 
     if (lineSegmentsRef.current) {
@@ -320,21 +342,11 @@ export function Pitch() {
         goalCylindersRef.current.instanceColor.needsUpdate = true;
       }
     }
-  }, [lineSegments, goalCylinders]);
+  }, [pitchAssets, lineSegments, goalCylinders]);
 
-  useEffect(() => {
-    return () => {
-      turfTexture.dispose();
-      linePlaneGeo.dispose();
-      spotCircleGeo.dispose();
-      unitCylinderGeo.dispose();
-    };
-  }, [
-    turfTexture,
-    linePlaneGeo,
-    spotCircleGeo,
-    unitCylinderGeo,
-  ]);
+  if (!pitchAssets) {
+    return null;
+  }
 
   return (
     <group name="fifa-regulation-pitch">
@@ -354,7 +366,7 @@ export function Pitch() {
       <mesh position={[0, 0, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[PITCH_LENGTH, PITCH_WIDTH]} />
         <meshStandardMaterial
-          map={turfTexture}
+          map={pitchAssets.turfTexture}
           roughness={0.88}
           metalness={0.02}
         />
@@ -363,7 +375,7 @@ export function Pitch() {
       {/* Instanced regulation straight white markings (17 segments -> 1 draw call) */}
       <instancedMesh
         ref={lineSegmentsRef}
-        args={[linePlaneGeo, undefined, lineSegments.length]}
+        args={[pitchAssets.linePlaneGeo, undefined, lineSegments.length]}
         receiveShadow
       >
         <meshStandardMaterial
@@ -378,10 +390,15 @@ export function Pitch() {
       {/* Instanced center spot & penalty spots (3 spots -> 1 draw call) */}
       <instancedMesh
         ref={spotsRef}
-        args={[spotCircleGeo, undefined, 3]}
+        args={[pitchAssets.spotCircleGeo, undefined, 3]}
         receiveShadow
       >
-        <meshStandardMaterial color="#eef2f6" roughness={0.75} />
+        <meshStandardMaterial
+          color="#eef2f6"
+          roughness={0.75}
+          polygonOffset
+          polygonOffsetFactor={-1}
+        />
       </instancedMesh>
 
       {/* 9.15m Center circle */}
@@ -449,7 +466,7 @@ export function Pitch() {
       {/* Instanced 3D regulation goalposts, crossbars, and rear stanchions (1 draw call) */}
       <instancedMesh
         ref={goalCylindersRef}
-        args={[unitCylinderGeo, undefined, goalCylinders.length]}
+        args={[pitchAssets.unitCylinderGeo, undefined, goalCylinders.length]}
         castShadow
         receiveShadow
       >

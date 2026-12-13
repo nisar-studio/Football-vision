@@ -183,6 +183,15 @@ function createSharedLedAssets(): {
   };
 }
 
+interface ShellStaticAssets {
+  boxGeo: THREE.BoxGeometry;
+  seatGeo: THREE.BoxGeometry;
+  columnGeo: THREE.CylinderGeometry;
+  ledCanvas: HTMLCanvasElement;
+  sideTex: THREE.CanvasTexture;
+  endTex: THREE.CanvasTexture;
+}
+
 interface ArchLedMaterials {
   canopyMat: THREE.MeshStandardMaterial;
   fasciaMat: THREE.MeshStandardMaterial;
@@ -269,16 +278,7 @@ export function StadiumShell({
     return JSON.stringify(spec);
   });
 
-  // Shared unit geometries disposed cleanly on unmount
-  const boxGeo = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
-  const seatGeo = useMemo(() => new THREE.BoxGeometry(0.46, 0.44, 0.48), []);
-  const columnGeo = useMemo(
-    () => new THREE.CylinderGeometry(0.45, 0.55, 1, 10),
-    []
-  );
-
-  const ledAssets = useMemo(() => createSharedLedAssets(), []);
-
+  const [shellAssets, setShellAssets] = useState<ShellStaticAssets | null>(null);
   const [archMaterials, setArchMaterials] = useState<ArchLedMaterials | null>(
     null
   );
@@ -286,6 +286,33 @@ export function StadiumShell({
   const goalPulseRef = useRef(0);
   const lastGoalTeamRef = useRef<TeamSide>(TeamSide.HOME);
   const lastSeekVersionRef = useRef(playbackClockRef.seekVersion);
+
+  // StrictMode-safe creation & disposal of shell geometries and shared LED CanvasTextures
+  useEffect(() => {
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const seatGeo = new THREE.BoxGeometry(0.46, 0.44, 0.48);
+    const columnGeo = new THREE.CylinderGeometry(0.45, 0.55, 1, 10);
+    const led = createSharedLedAssets();
+
+    const created: ShellStaticAssets = {
+      boxGeo,
+      seatGeo,
+      columnGeo,
+      ledCanvas: led.canvas,
+      sideTex: led.sideTex,
+      endTex: led.endTex,
+    };
+    setShellAssets(created);
+
+    return () => {
+      boxGeo.dispose();
+      seatGeo.dispose();
+      columnGeo.dispose();
+      led.sideTex.dispose();
+      led.endTex.dispose();
+      setShellAssets(null);
+    };
+  }, []);
 
   useEffect(() => {
     const canopyMat = new THREE.MeshStandardMaterial({
@@ -327,16 +354,19 @@ export function StadiumShell({
 
   // Redraw shared 1024x64 LED canvas ONLY on discrete score/source/goal-pulse transitions
   useEffect(() => {
-    paintLedCanvas(ledAssets.canvas, ledBannerSpec);
-    ledAssets.sideTex.needsUpdate = true;
-    ledAssets.endTex.needsUpdate = true;
-  }, [ledAssets, ledBannerSpec]);
+    if (!shellAssets) return;
+    paintLedCanvas(shellAssets.ledCanvas, ledBannerSpec);
+    shellAssets.sideTex.needsUpdate = true;
+    shellAssets.endTex.needsUpdate = true;
+  }, [shellAssets, ledBannerSpec]);
 
   useFrame((state, rawDelta) => {
+    if (!shellAssets) return;
+
     const dt = Math.min(rawDelta, 0.1);
     const step = dt * scrollSpeedRef.current;
-    ledAssets.sideTex.offset.x = (ledAssets.sideTex.offset.x + step) % 1;
-    ledAssets.endTex.offset.x = (ledAssets.endTex.offset.x + step) % 1;
+    shellAssets.sideTex.offset.x = (shellAssets.sideTex.offset.x + step) % 1;
+    shellAssets.endTex.offset.x = (shellAssets.endTex.offset.x + step) % 1;
 
     // Goal-Sync Light Show: mutate shared architectural LED materials directly (zero allocs)
     const mats = archMaterialsRef.current;
@@ -696,6 +726,7 @@ export function StadiumShell({
   }, []);
 
   useEffect(() => {
+    if (!shellAssets) return;
     applyInstances(risersRef.current, layout.risers);
     applyInstances(seatsRef.current, layout.seats);
     applyInstances(columnsRef.current, layout.columns);
@@ -713,24 +744,18 @@ export function StadiumShell({
     if (showCornerUplights && archMaterials) {
       applyInstances(cornerUplightRef.current, layout.cornerUplights);
     }
-  }, [layout, archMaterials, showArchRails, showCornerUplights]);
+  }, [shellAssets, layout, archMaterials, showArchRails, showCornerUplights]);
 
-  useEffect(() => {
-    return () => {
-      boxGeo.dispose();
-      seatGeo.dispose();
-      columnGeo.dispose();
-      ledAssets.sideTex.dispose();
-      ledAssets.endTex.dispose();
-    };
-  }, [boxGeo, seatGeo, columnGeo, ledAssets]);
+  if (!shellAssets) {
+    return null;
+  }
 
   return (
     <group name="stadium-architectural-shell">
       {/* Concrete bowl risers and retaining walls */}
       <instancedMesh
         ref={risersRef}
-        args={[boxGeo, undefined, layout.risers.length]}
+        args={[shellAssets.boxGeo, undefined, layout.risers.length]}
         receiveShadow
       >
         <meshStandardMaterial color="#101318" roughness={0.9} metalness={0.08} />
@@ -739,7 +764,7 @@ export function StadiumShell({
       {/* Instanced seats across lower and upper tiers */}
       <instancedMesh
         ref={seatsRef}
-        args={[seatGeo, undefined, layout.seats.length]}
+        args={[shellAssets.seatGeo, undefined, layout.seats.length]}
         receiveShadow
       >
         <meshStandardMaterial roughness={0.62} metalness={0.14} />
@@ -748,7 +773,7 @@ export function StadiumShell({
       {/* Mid-tier architectural dark-blue fascia band */}
       <instancedMesh
         ref={fasciaRef}
-        args={[boxGeo, undefined, layout.fascia.length]}
+        args={[shellAssets.boxGeo, undefined, layout.fascia.length]}
       >
         <meshStandardMaterial
           color="#0a2038"
@@ -765,13 +790,21 @@ export function StadiumShell({
           <instancedMesh
             ref={canopyLedRef}
             name="stadium-canopy-led-rails"
-            args={[boxGeo, archMaterials.canopyMat, layout.canopyLeds.length]}
+            args={[
+              shellAssets.boxGeo,
+              archMaterials.canopyMat,
+              layout.canopyLeds.length,
+            ]}
             frustumCulled={false}
           />
           <instancedMesh
             ref={fasciaLedRef}
             name="stadium-fascia-led-rails"
-            args={[boxGeo, archMaterials.fasciaMat, layout.fasciaLeds.length]}
+            args={[
+              shellAssets.boxGeo,
+              archMaterials.fasciaMat,
+              layout.fasciaLeds.length,
+            ]}
             frustumCulled={false}
           />
         </>
@@ -782,7 +815,11 @@ export function StadiumShell({
         <instancedMesh
           ref={cornerUplightRef}
           name="stadium-corner-uplights"
-          args={[boxGeo, archMaterials.canopyMat, layout.cornerUplights.length]}
+          args={[
+            shellAssets.boxGeo,
+            archMaterials.canopyMat,
+            layout.cornerUplights.length,
+          ]}
           frustumCulled={false}
         />
       ) : null}
@@ -790,7 +827,7 @@ export function StadiumShell({
       {/* Outer perimeter structural columns */}
       <instancedMesh
         ref={columnsRef}
-        args={[columnGeo, undefined, layout.columns.length]}
+        args={[shellAssets.columnGeo, undefined, layout.columns.length]}
       >
         <meshStandardMaterial color="#181c24" roughness={0.65} metalness={0.45} />
       </instancedMesh>
@@ -798,7 +835,7 @@ export function StadiumShell({
       {/* Cantilevered roof canopy trusses */}
       <instancedMesh
         ref={trussesRef}
-        args={[boxGeo, undefined, layout.trusses.length]}
+        args={[shellAssets.boxGeo, undefined, layout.trusses.length]}
       >
         <meshStandardMaterial color="#1f2530" roughness={0.5} metalness={0.6} />
       </instancedMesh>
@@ -806,7 +843,7 @@ export function StadiumShell({
       {/* Roof canopy deck */}
       <instancedMesh
         ref={roofPanelsRef}
-        args={[boxGeo, undefined, layout.roofPanels.length]}
+        args={[shellAssets.boxGeo, undefined, layout.roofPanels.length]}
       >
         <meshStandardMaterial color="#0b0d12" roughness={0.85} metalness={0.25} />
       </instancedMesh>
@@ -814,7 +851,7 @@ export function StadiumShell({
       {/* Perimeter LED board housings */}
       <instancedMesh
         ref={ledFrameRef}
-        args={[boxGeo, undefined, layout.ledFrames.length]}
+        args={[shellAssets.boxGeo, undefined, layout.ledFrames.length]}
       >
         <meshStandardMaterial color="#090b10" roughness={0.7} metalness={0.35} />
       </instancedMesh>
@@ -823,8 +860,8 @@ export function StadiumShell({
       <mesh position={[-38.5, 0.49, -37.45]}>
         <planeGeometry args={[32.6, 0.82]} />
         <meshStandardMaterial
-          map={ledAssets.sideTex}
-          emissiveMap={ledAssets.sideTex}
+          map={shellAssets.sideTex}
+          emissiveMap={shellAssets.sideTex}
           emissive={ledEmissiveColor}
           emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
@@ -833,8 +870,8 @@ export function StadiumShell({
       <mesh position={[38.5, 0.49, -37.45]}>
         <planeGeometry args={[32.6, 0.82]} />
         <meshStandardMaterial
-          map={ledAssets.sideTex}
-          emissiveMap={ledAssets.sideTex}
+          map={shellAssets.sideTex}
+          emissiveMap={shellAssets.sideTex}
           emissive={ledEmissiveColor}
           emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
@@ -843,8 +880,8 @@ export function StadiumShell({
       <mesh position={[0, 0.49, 37.45]} rotation={[0, Math.PI, 0]}>
         <planeGeometry args={[109.4, 0.82]} />
         <meshStandardMaterial
-          map={ledAssets.sideTex}
-          emissiveMap={ledAssets.sideTex}
+          map={shellAssets.sideTex}
+          emissiveMap={shellAssets.sideTex}
           emissive={ledEmissiveColor}
           emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
@@ -853,8 +890,8 @@ export function StadiumShell({
       <mesh position={[-56.65, 0.49, 0]} rotation={[0, Math.PI / 2, 0]}>
         <planeGeometry args={[70.4, 0.82]} />
         <meshStandardMaterial
-          map={ledAssets.endTex}
-          emissiveMap={ledAssets.endTex}
+          map={shellAssets.endTex}
+          emissiveMap={shellAssets.endTex}
           emissive={ledEmissiveColor}
           emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
@@ -863,8 +900,8 @@ export function StadiumShell({
       <mesh position={[56.65, 0.49, 0]} rotation={[0, -Math.PI / 2, 0]}>
         <planeGeometry args={[70.4, 0.82]} />
         <meshStandardMaterial
-          map={ledAssets.endTex}
-          emissiveMap={ledAssets.endTex}
+          map={shellAssets.endTex}
+          emissiveMap={shellAssets.endTex}
           emissive={ledEmissiveColor}
           emissiveIntensity={ledEmissiveIntensity}
           roughness={0.35}
@@ -874,14 +911,14 @@ export function StadiumShell({
       {/* Technical area dugouts */}
       <instancedMesh
         ref={dugoutFrameRef}
-        args={[boxGeo, undefined, layout.dugoutFrames.length]}
+        args={[shellAssets.boxGeo, undefined, layout.dugoutFrames.length]}
         castShadow
       >
         <meshStandardMaterial color="#181c23" roughness={0.4} metalness={0.55} />
       </instancedMesh>
       <instancedMesh
         ref={dugoutSeatsRef}
-        args={[seatGeo, undefined, layout.dugoutSeats.length]}
+        args={[shellAssets.seatGeo, undefined, layout.dugoutSeats.length]}
       >
         <meshStandardMaterial roughness={0.55} metalness={0.18} />
       </instancedMesh>

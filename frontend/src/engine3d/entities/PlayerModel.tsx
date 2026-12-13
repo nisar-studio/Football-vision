@@ -1203,10 +1203,11 @@ export const PlayerModel = memo(function PlayerModel({
       <mesh
         ref={haloMeshRef}
         visible={isSelected}
-        position={[0, 0.025, 0]}
+        position={[0, 0.027, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
         geometry={geometries.selectionHalo}
         material={assets.selectedRingMaterial}
+        renderOrder={2}
       />
 
       <group

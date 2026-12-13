@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { frameBuffer, SHARED_INTERPOLATED_FRAME } from "../../store/frameBuffer";
@@ -22,6 +22,11 @@ interface RibbonSlot {
   colAttr: THREE.BufferAttribute;
   spineX: Float32Array;
   spineZ: Float32Array;
+}
+
+interface RibbonResources {
+  slots: RibbonSlot[];
+  material: THREE.MeshBasicMaterial;
 }
 
 // Pre-allocated scratch buffers so useFrame runs with zero per-frame allocations.
@@ -149,8 +154,15 @@ function writeRibbonFromSpine(
 
 export function MovementTrails() {
   const enabled = useUIStore((state) => state.tacticalOverlays.movementTrails);
+  const [ribbonResources, setRibbonResources] =
+    useState<RibbonResources | null>(null);
 
-  const ribbonResources = useMemo(() => {
+  useEffect(() => {
+    if (!enabled) {
+      setRibbonResources(null);
+      return;
+    }
+
     const slots: RibbonSlot[] = [];
     for (let i = 0; i < MAX_TRAILS; i += 1) {
       slots.push(createRibbonSlot());
@@ -163,20 +175,20 @@ export function MovementTrails() {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    return { slots, material };
-  }, []);
 
-  useEffect(() => {
+    setRibbonResources({ slots, material });
+
     return () => {
-      for (let i = 0; i < ribbonResources.slots.length; i += 1) {
-        ribbonResources.slots[i].geometry.dispose();
+      for (let i = 0; i < slots.length; i += 1) {
+        slots[i].geometry.dispose();
       }
-      ribbonResources.material.dispose();
+      material.dispose();
+      setRibbonResources(null);
     };
-  }, [ribbonResources]);
+  }, [enabled]);
 
   useFrame(() => {
-    if (!enabled) return;
+    if (!enabled || !ribbonResources) return;
 
     const slots = ribbonResources.slots;
     const playback = usePlaybackStore.getState();
@@ -236,7 +248,10 @@ export function MovementTrails() {
         const dz = pf.position.z - bz;
         const dSq = dx * dx + dz * dz;
 
-        if (targetCount < MAX_TRAILS || dSq < SCRATCH_BEST_DIST_SQ[MAX_TRAILS - 1]) {
+        if (
+          targetCount < MAX_TRAILS ||
+          dSq < SCRATCH_BEST_DIST_SQ[MAX_TRAILS - 1]
+        ) {
           let insertAt = targetCount < MAX_TRAILS ? targetCount : MAX_TRAILS - 1;
           while (insertAt > 0 && dSq < SCRATCH_BEST_DIST_SQ[insertAt - 1]) {
             if (insertAt < MAX_TRAILS) {
@@ -363,7 +378,7 @@ export function MovementTrails() {
     }
   });
 
-  if (!enabled) {
+  if (!enabled || !ribbonResources) {
     return null;
   }
 

@@ -7,7 +7,7 @@ import { MatchEventType, TeamSide } from "../../types/matchContract";
 
 const POSSESSION_MAX_DIST_M = 2.2;
 const POSSESSION_MAX_BALL_HEIGHT_M = 1.25;
-const POSSESSION_Y = 0.04;
+const POSSESSION_Y = 0.044;
 
 const SHOCKWAVE_POOL_SIZE = 3;
 const SHOCKWAVE_Y = 0.035;

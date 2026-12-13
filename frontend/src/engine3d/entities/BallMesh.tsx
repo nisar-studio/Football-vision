@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SHARED_INTERPOLATED_FRAME } from "../../store/frameBuffer";
 import { usePlaybackStore } from "../../store/usePlaybackStore";
 
 export const BALL_RADIUS = 0.11;
+const BALL_SHADOW_Y = 0.017;
 
 const SCRATCH_SPIN_AXIS = new THREE.Vector3();
 const SCRATCH_DELTA_QUAT = new THREE.Quaternion();
@@ -91,12 +92,23 @@ function createGeometricBallTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+interface BallAssets {
+  texture: THREE.CanvasTexture;
+  sphereGeometry: THREE.SphereGeometry;
+  ballMaterial: THREE.MeshStandardMaterial;
+  shadowGeometry: THREE.CircleGeometry;
+  shadowMaterial: THREE.MeshBasicMaterial;
+  trailGeometry: THREE.ConeGeometry;
+  trailMaterial: THREE.MeshBasicMaterial;
+}
+
 export function BallMesh() {
   const ballMeshRef = useRef<THREE.Mesh | null>(null);
   const shadowMeshRef = useRef<THREE.Mesh | null>(null);
   const trailMeshRef = useRef<THREE.Mesh | null>(null);
+  const [assets, setAssets] = useState<BallAssets | null>(null);
 
-  const assets = useMemo(() => {
+  useEffect(() => {
     const texture = createGeometricBallTexture();
 
     const sphereGeometry = new THREE.SphereGeometry(BALL_RADIUS, 24, 18);
@@ -115,7 +127,13 @@ export function BallMesh() {
     });
 
     // Tapered aerodynamic streak cone along +Y (reoriented opposite velocity per frame)
-    const trailGeometry = new THREE.ConeGeometry(BALL_RADIUS * 0.88, 1.0, 12, 1, true);
+    const trailGeometry = new THREE.ConeGeometry(
+      BALL_RADIUS * 0.88,
+      1.0,
+      12,
+      1,
+      true
+    );
     const trailMaterial = new THREE.MeshBasicMaterial({
       color: "#00A3FF",
       transparent: true,
@@ -124,7 +142,7 @@ export function BallMesh() {
       side: THREE.DoubleSide,
     });
 
-    return {
+    const created: BallAssets = {
       texture,
       sphereGeometry,
       ballMaterial,
@@ -133,30 +151,30 @@ export function BallMesh() {
       trailGeometry,
       trailMaterial,
     };
-  }, []);
+    setAssets(created);
 
-  useEffect(() => {
     return () => {
-      assets.texture.dispose();
-      assets.sphereGeometry.dispose();
-      assets.ballMaterial.dispose();
-      assets.shadowGeometry.dispose();
-      assets.shadowMaterial.dispose();
-      assets.trailGeometry.dispose();
-      assets.trailMaterial.dispose();
+      created.texture.dispose();
+      created.sphereGeometry.dispose();
+      created.ballMaterial.dispose();
+      created.shadowGeometry.dispose();
+      created.shadowMaterial.dispose();
+      created.trailGeometry.dispose();
+      created.trailMaterial.dispose();
+      setAssets(null);
     };
-  }, [assets]);
+  }, []);
 
   useFrame((_, delta) => {
     const ballMesh = ballMeshRef.current;
     const shadowMesh = shadowMeshRef.current;
     const trailMesh = trailMeshRef.current;
-    if (!ballMesh || !shadowMesh || !trailMesh) return;
+    if (!assets || !ballMesh || !shadowMesh || !trailMesh) return;
 
     const frame = SHARED_INTERPOLATED_FRAME;
     if (!frame.valid) {
       ballMesh.position.set(0, BALL_RADIUS, 0);
-      shadowMesh.position.set(0, 0.015, 0);
+      shadowMesh.position.set(0, BALL_SHADOW_Y, 0);
       shadowMesh.scale.set(1, 1, 1);
       assets.shadowMaterial.opacity = 0.32;
       trailMesh.visible = false;
@@ -169,9 +187,12 @@ export function BallMesh() {
     // Height-aware turf contact shadow decal
     const heightAboveTurf = Math.max(0, ball.y - BALL_RADIUS);
     const shadowScale = Math.max(0.45, 1.0 - heightAboveTurf * 0.085);
-    shadowMesh.position.set(ball.x, 0.015, ball.z);
+    shadowMesh.position.set(ball.x, BALL_SHADOW_Y, ball.z);
     shadowMesh.scale.set(shadowScale, shadowScale, 1);
-    assets.shadowMaterial.opacity = Math.max(0.08, 0.34 - heightAboveTurf * 0.04);
+    assets.shadowMaterial.opacity = Math.max(
+      0.08,
+      0.34 - heightAboveTurf * 0.04
+    );
 
     // Spin quaternion update driven by angular velocity (and rolling when on turf)
     const { isPlaying, playbackSpeed } = usePlaybackStore.getState();
@@ -207,10 +228,17 @@ export function BallMesh() {
       const intensity = Math.min(1, (speed - 11.5) / 18.0);
       const trailLength = 0.6 + intensity * 2.1;
 
-      SCRATCH_NEG_VEL_DIR.set(-ball.vx / speed, -ball.vy / speed, -ball.vz / speed);
+      SCRATCH_NEG_VEL_DIR.set(
+        -ball.vx / speed,
+        -ball.vy / speed,
+        -ball.vz / speed
+      );
       SCRATCH_TRAIL_POS.set(
         ball.x + SCRATCH_NEG_VEL_DIR.x * (trailLength * 0.5 + BALL_RADIUS * 0.4),
-        Math.max(0.05, ball.y + SCRATCH_NEG_VEL_DIR.y * (trailLength * 0.5 + BALL_RADIUS * 0.4)),
+        Math.max(
+          0.05,
+          ball.y + SCRATCH_NEG_VEL_DIR.y * (trailLength * 0.5 + BALL_RADIUS * 0.4)
+        ),
         ball.z + SCRATCH_NEG_VEL_DIR.z * (trailLength * 0.5 + BALL_RADIUS * 0.4)
       );
 
@@ -224,6 +252,10 @@ export function BallMesh() {
     }
   });
 
+  if (!assets) {
+    return null;
+  }
+
   return (
     <group name="match-ball-group">
       <mesh
@@ -236,7 +268,7 @@ export function BallMesh() {
       />
       <mesh
         ref={shadowMeshRef}
-        position={[0, 0.015, 0]}
+        position={[0, BALL_SHADOW_Y, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
         geometry={assets.shadowGeometry}
         material={assets.shadowMaterial}

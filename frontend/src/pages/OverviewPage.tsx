@@ -143,6 +143,20 @@ const BUILD_LEDGER_PHASES = [
       "Honest TTL-cached live scores & WebSockets, interactive referee quizzes, route-level lazy WebGL chunks, and Render/Vercel configs.",
     state: "COMPLETED",
   },
+  {
+    code: "v1.1–v1.2",
+    scope: "Tactical 3D Overlays, Crowd Instancing & Stadium Lighting",
+    detail:
+      "1-draw-call GLSL Voronoi Pitch Control, 3D Shot Trajectory Arcs (km/h, distance, xG), lower-third Goal Banner, GPU-instanced animated crowd with camera flashes, and volumetric floodlight/LED architecture.",
+    state: "COMPLETED",
+  },
+  {
+    code: "v1.3–v1.4",
+    scope: "Broadcast Motion Physics & Articulated Athlete Kinematics (v1.4.0)",
+    detail:
+      "GPU goal net ripples, possession halo & kick shockwaves, fluttering corner flags, elastic defensive block lines, sculpted numbered players with articulated knees/GK gear/contact shadows, and velocity-synced kinematics.",
+    state: "COMPLETED",
+  },
 ];
 
 export function OverviewPage() {

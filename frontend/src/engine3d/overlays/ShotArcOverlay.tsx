@@ -177,7 +177,7 @@ function createShotSceneAssets(episode: ShotArcEpisode): ShotSceneAssets | null 
     originRingMat,
     badgeTex,
     spriteMat,
-    startPos: [startPoint.x, 0.055, startPoint.z],
+    startPos: [startPoint.x, 0.058, startPoint.z],
     badgePos,
   };
 }

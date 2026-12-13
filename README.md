@@ -1,6 +1,6 @@
 # FOOTBALL VISION — See the Game Beyond the Score.
 
-**Football Vision** (`v1.0.0`) is a decoupled 3D tactical match intelligence and officiating platform combining deterministic match physics, IFAB rule evaluation, spatial analytics, Hudl StatsBomb Open Data 360° reconstruction, live event telemetry, interactive referee quizzes, and evidence-grounded Gemini explanations.
+**Football Vision** (`v1.4.0`) is a decoupled 3D tactical match intelligence and officiating platform combining deterministic match physics, IFAB rule evaluation, spatial analytics, Hudl StatsBomb Open Data 360° reconstruction, live event telemetry, interactive referee quizzes, and evidence-grounded Gemini explanations.
 
 ---
 
@@ -49,7 +49,7 @@ Every match summary, frame payload, event stream, and UI badge enforces explicit
 | Route | View | Key Capabilities |
 | :--- | :--- | :--- |
 | `/` | **Overview (`OverviewPage`)** | Live API connectivity badge, persisted DB match counter, IFAB catalog counters, 5-destination Quick-Launch strip, interactive system pillar cards, and verified Build Ledger |
-| `/arena` | **3D Match Arena (`ArenaPage`)** | Lazy-loaded `Three.js` / `R3F` pitch (`105m × 68m`), GSAP `CameraDirector` (`Broadcast`, `Tactical Top`, `VAR Touchline`, `Goal End`, `Player Follow`), 22 articulated players (`animationFSM`), `BallMesh`, click-to-select `PlayerInspectorCard`, `ScoreboardHUD`, `PlaybackBar` (`0.25x–2x`), `2Hz` toggleable Performance Telemetry Pill, Rule Vision (`OffsidePlane`, `FoulMarker`, `ScenarioLauncher`, `IncidentReplayHUD`), Tactical Vision (`HeatmapOverlay`, `PassingNetwork`, `MovementTrails`, `ShotMapOverlay`, `TacticalPanel`), and `AIAnalystDrawer` |
+| `/arena` | **3D Match Arena (`ArenaPage`)** | Lazy-loaded `Three.js` / `R3F` pitch (`105m × 68m`), GSAP `CameraDirector` (`Broadcast`, `Tactical Top`, `VAR Touchline`, `Goal End`, `Player Follow`), 22 sculpted numbered athletes (`animationFSM`, articulated knees/elbows, GK gear & contact shadows), `BallMesh`, `StadiumCrowd` (GPU-instanced goal wave & camera flashes), `StadiumLighting` (volumetric floodlights, canopy/pitchside LEDs, atmospheric dust), reactive `GoalNet` & `CornerFlags`, `PossessionEffects`, `GoalBannerOverlay`, `ScoreboardHUD`, `PlaybackBar` (`0.25x–2x`), `2Hz` telemetry pill, Rule Vision (`OffsidePlane`, `FoulMarker`, `ScenarioLauncher`, `IncidentReplayHUD`), Tactical Vision (`HeatmapOverlay`, `PassingNetwork`, `MovementTrails`, `ShotMapOverlay`, `PitchControlOverlay`, `ShotArcOverlay`, `DefensiveLinesOverlay`, `TacticalPanel`), and `AIAnalystDrawer` |
 | `/historical` | **Historical Explorer (`HistoricalExplorerPage`)** | Curated **Hudl StatsBomb Open Data 360°** catalog, idempotent PostgreSQL/SQLite import, transparency notice, and direct launch into `/arena?matchId=<uuid>` |
 | `/live` | **Live Match Centre (`LiveMatchCentrePage`)** | Cached `LIVE_EVENTS` fixtures, chronological event timeline, team stat comparison bars, WebSocket auto-updates with manual refresh cooldown, and honest unconfigured/idle states |
 | `/learn` | **Football Learning Centre (`LearningCentrePage`)** | Interactive IFAB Laws Guide (Laws 9–14) with 1-click **"Inspect in 3D Rule Vision →"** jumps (`/arena?scenario=<id>`) and a 10-case Referee Decision Quiz with instant IFAB explanations |
@@ -63,6 +63,13 @@ Every match summary, frame payload, event stream, and UI badge enforces explicit
 - **Grounded AI Analyst**: `POST /api/v1/ai/explain` (rate-limited via `slowapi`, cached in `ai_explanations`)
 - **Historical StatsBomb**: `GET /api/v1/historical/statsbomb/catalog`, `POST /api/v1/historical/statsbomb/import`
 - **Live & Learning**: `GET /api/v1/live/matches`, `GET /api/v1/live/matches/{external_match_id}`, `WS /api/v1/ws/live/{external_match_id}`, `GET /api/v1/learning/modules`, `GET /api/v1/learning/quizzes`
+
+### Broadcast 3D & Tactical Upgrades (`v1.1`–`v1.4`)
+
+- **Voronoi Live Pitch Control & Elastic Defensive Block Lines**: 1-draw-call GLSL Voronoi ownership shader (`PitchControlOverlay`) plus real-time flexing back-four defensive & midfield block ribbons (`DefensiveLinesOverlay`).
+- **Broadcast 3D Shot Arcs & Goal Presentations**: 3D ball-trajectory shot arcs with floating HUD metrics (`km/h • m • xG`) and lower-third `GoalBannerOverlay`.
+- **Stadium Atmosphere & Reactive Motion**: GPU-instanced animated stadium crowd (`StadiumCrowd` with goal wave and camera flashes), volumetric floodlights with canopy/pitchside LED fascia (`StadiumLighting`, `StadiumShell`), GPU goal net ripples (`GoalNet`), kick shockwaves & possession halo (`PossessionEffects`), and wind-fluttering `CornerFlags`.
+- **Sculpted Numbered Athletes & Kinematics**: Tapered athlete proportions with articulated knees/elbows, squad jersey numbers, distinct GK gloves/kits, grounded contact shadows, and velocity-synced stride/sprint-lean/turn-banking kinematics.
 
 ---
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SHARED_INTERPOLATED_FRAME } from "../../store/frameBuffer";
@@ -8,7 +8,7 @@ import { STARTING_TWENTY_TWO } from "../entities/formationPresets";
 
 const PITCH_LENGTH = 105.0;
 const PITCH_WIDTH = 68.0;
-const PITCH_CONTROL_Y = 0.025;
+const PITCH_CONTROL_Y = 0.021;
 const PITCH_CONTROL_OPACITY = 0.34;
 const MAX_TEAM_PLAYERS = 11;
 
@@ -90,10 +90,32 @@ void main() {
 }
 `;
 
+interface PitchControlSceneData {
+  geometry: THREE.PlaneGeometry;
+  material: THREE.ShaderMaterial;
+  uniforms: {
+    uHomePositions: { value: THREE.Vector2[] };
+    uAwayPositions: { value: THREE.Vector2[] };
+    uHomeCount: { value: number };
+    uAwayCount: { value: number };
+    uOpacity: { value: number };
+  };
+  homePositions: THREE.Vector2[];
+  awayPositions: THREE.Vector2[];
+}
+
 export function PitchControlOverlay() {
   const enabled = useUIStore((state) => state.tacticalOverlays.pitchControl);
+  const [sceneData, setSceneData] = useState<PitchControlSceneData | null>(
+    null
+  );
 
-  const sceneData = useMemo(() => {
+  useEffect(() => {
+    if (!enabled) {
+      setSceneData(null);
+      return;
+    }
+
     const homePositions = Array.from(
       { length: MAX_TEAM_PLAYERS },
       () => new THREE.Vector2()
@@ -135,24 +157,23 @@ export function PitchControlOverlay() {
       side: THREE.DoubleSide,
     });
 
-    return {
+    setSceneData({
       geometry,
       material,
       uniforms,
       homePositions,
       awayPositions,
-    };
-  }, []);
+    });
 
-  useEffect(() => {
     return () => {
-      sceneData.geometry.dispose();
-      sceneData.material.dispose();
+      geometry.dispose();
+      material.dispose();
+      setSceneData(null);
     };
-  }, [sceneData]);
+  }, [enabled]);
 
   useFrame(() => {
-    if (!enabled) return;
+    if (!enabled || !sceneData) return;
 
     const { uniforms, homePositions, awayPositions } = sceneData;
     let homeCount = 0;
@@ -185,7 +206,7 @@ export function PitchControlOverlay() {
     uniforms.uAwayCount.value = awayCount;
   });
 
-  if (!enabled) {
+  if (!enabled || !sceneData) {
     return null;
   }
 

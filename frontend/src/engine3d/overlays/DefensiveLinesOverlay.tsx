@@ -9,7 +9,7 @@ import { STARTING_TWENTY_TWO } from "../entities/formationPresets";
 
 const RIBBON_Y = 0.08;
 const MID_RIBBON_Y = 0.072;
-const GUIDE_Y = 0.055;
+const GUIDE_Y = 0.052;
 
 const CURVE_SAMPLES = 37; // 3 segments x 12 sub-steps + 1
 const RIBBON_VERTS = CURVE_SAMPLES * 2;
@@ -28,7 +28,7 @@ const PITCH_HALF_Z = 33.4;
 const HOME_DEF_COLOR = "#00A3FF";
 const AWAY_DEF_COLOR = "#E4E4E7";
 
-// Pre-allocated scratch arrays so useFrame performs zero GC allocations
+// Pre-allocated scratch buffers so useFrame performs zero GC allocations
 const SCRATCH_HOME_X = new Float32Array(11);
 const SCRATCH_HOME_Z = new Float32Array(11);
 const SCRATCH_AWAY_X = new Float32Array(11);
@@ -36,6 +36,13 @@ const SCRATCH_AWAY_Z = new Float32Array(11);
 const SCRATCH_RANK_IDX = new Int32Array(11);
 const SCRATCH_UNIT_X = new Float32Array(4);
 const SCRATCH_UNIT_Z = new Float32Array(4);
+const SCRATCH_DEF_CENTER = { meanX: 0, meanZ: 0 };
+const SCRATCH_MID_CENTER = { meanX: 0, meanZ: 0 };
+
+interface CentroidOut {
+  meanX: number;
+  meanZ: number;
+}
 
 interface ElasticRibbonBuffer {
   geometry: THREE.BufferGeometry;
@@ -158,11 +165,14 @@ function writeElasticRibbon(
   ctrlZ: Float32Array,
   count: number,
   yHeight: number,
-  maxHalfWidth: number
-): { meanX: number; meanZ: number } {
+  maxHalfWidth: number,
+  outCenter: CentroidOut
+): void {
   if (count < 2) {
     buf.geometry.setDrawRange(0, 0);
-    return { meanX: 0, meanZ: 0 };
+    outCenter.meanX = 0;
+    outCenter.meanZ = 0;
+    return;
   }
 
   let meanX = 0;
@@ -227,7 +237,8 @@ function writeElasticRibbon(
 
   buf.posAttr.needsUpdate = true;
   buf.geometry.setDrawRange(0, RIBBON_INDICES);
-  return { meanX, meanZ };
+  outCenter.meanX = meanX;
+  outCenter.meanZ = meanZ;
 }
 
 function writeDashedGuides(
@@ -331,19 +342,19 @@ function updateTeamBlockGeometry(
     SCRATCH_UNIT_X[j + 1] = kx;
     SCRATCH_UNIT_Z[j + 1] = kz;
   }
-  const defCenter = writeElasticRibbon(
+  writeElasticRibbon(
     assets.defRibbon,
     SCRATCH_UNIT_X,
     SCRATCH_UNIT_Z,
     defCount,
     RIBBON_Y,
-    DEF_RIBBON_HALF_WIDTH
+    DEF_RIBBON_HALF_WIDTH,
+    SCRATCH_DEF_CENTER
   );
 
   // Midfield block (ranks 4..7, or best available remaining 3-4 outfielders) sorted by z
   const midStart = 4;
   const midCount = Math.min(4, Math.max(0, count - midStart));
-  let midCenter = { meanX: defCenter.meanX, meanZ: defCenter.meanZ };
 
   if (midCount >= 2) {
     for (let i = 0; i < midCount; i += 1) {
@@ -363,25 +374,28 @@ function updateTeamBlockGeometry(
       SCRATCH_UNIT_X[j + 1] = kx;
       SCRATCH_UNIT_Z[j + 1] = kz;
     }
-    midCenter = writeElasticRibbon(
+    writeElasticRibbon(
       assets.midRibbon,
       SCRATCH_UNIT_X,
       SCRATCH_UNIT_Z,
       midCount,
       MID_RIBBON_Y,
-      MID_RIBBON_HALF_WIDTH
+      MID_RIBBON_HALF_WIDTH,
+      SCRATCH_MID_CENTER
     );
   } else {
     assets.midRibbon.geometry.setDrawRange(0, 0);
+    SCRATCH_MID_CENTER.meanX = SCRATCH_DEF_CENTER.meanX;
+    SCRATCH_MID_CENTER.meanZ = SCRATCH_DEF_CENTER.meanZ;
   }
 
   writeDashedGuides(
     assets.guideLines,
     deepestX,
-    defCenter.meanX,
-    defCenter.meanZ,
-    midCenter.meanX,
-    midCenter.meanZ
+    SCRATCH_DEF_CENTER.meanX,
+    SCRATCH_DEF_CENTER.meanZ,
+    SCRATCH_MID_CENTER.meanX,
+    SCRATCH_MID_CENTER.meanZ
   );
 }
 
