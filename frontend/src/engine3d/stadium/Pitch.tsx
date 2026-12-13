@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { GoalNet } from "../pitch/GoalNet";
 
 export const PITCH_LENGTH = 105.0;
 export const PITCH_WIDTH = 68.0;
@@ -82,40 +83,6 @@ function createPitchTurfTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function createGoalNetTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-
-  if (ctx) {
-    ctx.clearRect(0, 0, size, size);
-    ctx.strokeStyle = "rgba(235, 240, 245, 0.72)";
-    ctx.lineWidth = 4;
-
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(size, size);
-    ctx.moveTo(size, 0);
-    ctx.lineTo(0, size);
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(235, 240, 245, 0.35)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, size, size);
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(repeatX, repeatY);
-  texture.anisotropy = 4;
-  texture.needsUpdate = true;
-  return texture;
-}
-
 interface ArcMarkingProps {
   x: number;
   z: number;
@@ -157,76 +124,12 @@ function ArcMarking({
   );
 }
 
-interface GoalNetsProps {
-  side: -1 | 1;
-  backNetTex: THREE.CanvasTexture;
-  topNetTex: THREE.CanvasTexture;
-  sideNetTex: THREE.CanvasTexture;
-}
-
-function GoalNets({ side, backNetTex, topNetTex, sideNetTex }: GoalNetsProps) {
-  const lineX = side * HALF_LENGTH;
-  const backX = side * (HALF_LENGTH + GOAL_DEPTH);
-  const midX = (lineX + backX) / 2;
-  const postZ = GOAL_HALF_WIDTH + POST_RADIUS;
-  const crossbarY = GOAL_HEIGHT + POST_RADIUS;
-
-  return (
-    <group name={side === -1 ? "goal-nets-home" : "goal-nets-away"}>
-      {/* Back net */}
-      <mesh
-        position={[backX, crossbarY / 2, 0]}
-        rotation={[0, side === -1 ? Math.PI / 2 : -Math.PI / 2, 0]}
-      >
-        <planeGeometry args={[postZ * 2, crossbarY]} />
-        <meshStandardMaterial
-          map={backNetTex}
-          transparent
-          alphaTest={0.05}
-          side={THREE.DoubleSide}
-          depthWrite={false}
-          roughness={0.85}
-        />
-      </mesh>
-      {/* Top net */}
-      <mesh position={[midX, crossbarY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[GOAL_DEPTH, postZ * 2]} />
-        <meshStandardMaterial
-          map={topNetTex}
-          transparent
-          alphaTest={0.05}
-          side={THREE.DoubleSide}
-          depthWrite={false}
-          roughness={0.85}
-        />
-      </mesh>
-      {/* Side nets */}
-      {([-postZ, postZ] as const).map((zPos, idx) => (
-        <mesh key={idx} position={[midX, crossbarY / 2, zPos]}>
-          <planeGeometry args={[GOAL_DEPTH, crossbarY]} />
-          <meshStandardMaterial
-            map={sideNetTex}
-            transparent
-            alphaTest={0.05}
-            side={THREE.DoubleSide}
-            depthWrite={false}
-            roughness={0.85}
-          />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
 export function Pitch() {
   const lineSegmentsRef = useRef<THREE.InstancedMesh | null>(null);
   const spotsRef = useRef<THREE.InstancedMesh | null>(null);
   const goalCylindersRef = useRef<THREE.InstancedMesh | null>(null);
 
   const turfTexture = useMemo(() => createPitchTurfTexture(), []);
-  const backNetTex = useMemo(() => createGoalNetTexture(26, 9), []);
-  const topNetTex = useMemo(() => createGoalNetTexture(26, 7), []);
-  const sideNetTex = useMemo(() => createGoalNetTexture(7, 9), []);
 
   const linePlaneGeo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
   const spotCircleGeo = useMemo(() => new THREE.CircleGeometry(0.2, 24), []);
@@ -422,18 +325,12 @@ export function Pitch() {
   useEffect(() => {
     return () => {
       turfTexture.dispose();
-      backNetTex.dispose();
-      topNetTex.dispose();
-      sideNetTex.dispose();
       linePlaneGeo.dispose();
       spotCircleGeo.dispose();
       unitCylinderGeo.dispose();
     };
   }, [
     turfTexture,
-    backNetTex,
-    topNetTex,
-    sideNetTex,
     linePlaneGeo,
     spotCircleGeo,
     unitCylinderGeo,
@@ -559,19 +456,9 @@ export function Pitch() {
         <meshStandardMaterial roughness={0.32} metalness={0.4} />
       </instancedMesh>
 
-      {/* Semi-transparent net mesh panels for both 7.32m x 2.44m goals */}
-      <GoalNets
-        side={-1}
-        backNetTex={backNetTex}
-        topNetTex={topNetTex}
-        sideNetTex={sideNetTex}
-      />
-      <GoalNets
-        side={1}
-        backNetTex={backNetTex}
-        topNetTex={topNetTex}
-        sideNetTex={sideNetTex}
-      />
+      {/* GPU-reactive diamond mesh goal nets for both 7.32m x 2.44m goals */}
+      <GoalNet side={-1} />
+      <GoalNet side={1} />
     </group>
   );
 }

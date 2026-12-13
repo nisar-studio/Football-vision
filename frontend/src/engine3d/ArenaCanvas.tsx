@@ -36,6 +36,7 @@ import { MovementTrails } from "./overlays/MovementTrails";
 import { OffsidePlane } from "./overlays/OffsidePlane";
 import { PassingNetwork } from "./overlays/PassingNetwork";
 import { PitchControlOverlay } from "./overlays/PitchControlOverlay";
+import { PossessionEffects } from "./overlays/PossessionEffects";
 import { ShotArcOverlay } from "./overlays/ShotArcOverlay";
 import { ShotMapOverlay } from "./overlays/ShotMapOverlay";
 import type { FSMAnimationState } from "./entities/animationFSM";
@@ -452,6 +453,7 @@ export function ArenaCanvas({
             showJerseyBadges={showJerseyBadges}
           />
 
+          <PossessionEffects />
           <BallMesh />
           <OffsidePlane />
           <FoulMarker />
