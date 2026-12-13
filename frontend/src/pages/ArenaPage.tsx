@@ -163,7 +163,8 @@ export function ArenaPage() {
     Number(tacticalOverlays.passingNetwork) +
     Number(tacticalOverlays.movementTrails) +
     Number(tacticalOverlays.shotMap) +
-    Number(tacticalOverlays.pitchControl);
+    Number(tacticalOverlays.pitchControl) +
+    Number(tacticalOverlays.defensiveLines);
 
   return (
     <div className="space-y-6">

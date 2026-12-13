@@ -31,6 +31,7 @@ const DEFAULT_TACTICAL_OVERLAYS: TacticalOverlayFlags = {
   shotMap: false,
   pitchControl: false,
   shotArcs: true,
+  defensiveLines: false,
 };
 
 interface UIState {
@@ -63,6 +64,7 @@ interface UIState {
   toggleTacticalOverlay: (key: keyof TacticalOverlayFlags) => void;
   togglePitchControl: () => void;
   toggleShotArcs: () => void;
+  toggleDefensiveLines: () => void;
   clearTacticalOverlays: () => void;
   setTacticalScope: (scope: TacticalScope) => void;
   setMatchAnalytics: (analytics: MatchAnalytics | null) => void;
@@ -182,6 +184,14 @@ export const useUIStore = create<UIState>((set) => ({
       tacticalOverlays: {
         ...state.tacticalOverlays,
         shotArcs: !state.tacticalOverlays.shotArcs,
+      },
+    })),
+
+  toggleDefensiveLines: () =>
+    set((state) => ({
+      tacticalOverlays: {
+        ...state.tacticalOverlays,
+        defensiveLines: !state.tacticalOverlays.defensiveLines,
       },
     })),
 
