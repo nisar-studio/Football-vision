@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { usePlaybackStore } from "../../store/usePlaybackStore";
+import {
+  GraphicsQuality,
+  playbackClockRef,
+  usePlaybackStore,
+} from "../../store/usePlaybackStore";
 import {
   DataSourceType,
   MatchEventType,
@@ -18,6 +22,17 @@ interface InstanceSpec {
 const LED_CANVAS_WIDTH = 1024;
 const LED_CANVAS_HEIGHT = 64;
 const GOAL_CELEBRATION_WINDOW_S = 3.5;
+
+const CANOPY_IDLE_COLOR = new THREE.Color("#BAE6FD");
+const FASCIA_IDLE_COLOR = new THREE.Color("#00A3FF");
+const HOME_GOAL_COLOR = new THREE.Color("#00A3FF");
+const HOME_GOAL_PEAK_COLOR = new THREE.Color("#BAE6FD");
+const AWAY_GOAL_COLOR = new THREE.Color("#22C55E");
+const AWAY_GOAL_PEAK_COLOR = new THREE.Color("#E2E8F0");
+const SCRATCH_GOAL_COLOR = new THREE.Color();
+
+const CANOPY_BASE_EMISSIVE_INTENSITY = 0.68;
+const FASCIA_BASE_EMISSIVE_INTENSITY = 0.62;
 
 function applyInstances(
   mesh: THREE.InstancedMesh | null,
@@ -168,16 +183,53 @@ function createSharedLedAssets(): {
   };
 }
 
-export function StadiumShell() {
+interface ArchLedMaterials {
+  canopyMat: THREE.MeshStandardMaterial;
+  fasciaMat: THREE.MeshStandardMaterial;
+}
+
+interface GoalTiming {
+  time: number;
+  team: TeamSide;
+}
+
+export interface StadiumShellProps {
+  graphicsQuality?: GraphicsQuality;
+}
+
+export function StadiumShell({
+  graphicsQuality = GraphicsQuality.HIGH,
+}: StadiumShellProps) {
   const risersRef = useRef<THREE.InstancedMesh | null>(null);
   const seatsRef = useRef<THREE.InstancedMesh | null>(null);
   const columnsRef = useRef<THREE.InstancedMesh | null>(null);
   const trussesRef = useRef<THREE.InstancedMesh | null>(null);
   const roofPanelsRef = useRef<THREE.InstancedMesh | null>(null);
   const fasciaRef = useRef<THREE.InstancedMesh | null>(null);
+  const canopyLedRef = useRef<THREE.InstancedMesh | null>(null);
+  const fasciaLedRef = useRef<THREE.InstancedMesh | null>(null);
+  const cornerUplightRef = useRef<THREE.InstancedMesh | null>(null);
   const ledFrameRef = useRef<THREE.InstancedMesh | null>(null);
   const dugoutFrameRef = useRef<THREE.InstancedMesh | null>(null);
   const dugoutSeatsRef = useRef<THREE.InstancedMesh | null>(null);
+
+  const matchEvents = usePlaybackStore((state) => state.matchEvents);
+  const showArchRails = graphicsQuality !== GraphicsQuality.LOW;
+  const showCornerUplights = graphicsQuality === GraphicsQuality.HIGH;
+
+  const goalTimings = useMemo<GoalTiming[]>(() => {
+    const entries: GoalTiming[] = [];
+    for (let i = 0; i < matchEvents.length; i += 1) {
+      const ev = matchEvents[i];
+      if (ev.event_type === MatchEventType.GOAL) {
+        entries.push({
+          time: ev.match_clock_seconds,
+          team: ev.team ?? TeamSide.HOME,
+        });
+      }
+    }
+    return entries;
+  }, [matchEvents]);
 
   // Primitive serialized selector guarantees StadiumShell re-renders and repaints
   // the LED canvas strictly on discrete score, source, or goal-pulse transitions.
@@ -227,6 +279,42 @@ export function StadiumShell() {
 
   const ledAssets = useMemo(() => createSharedLedAssets(), []);
 
+  const [archMaterials, setArchMaterials] = useState<ArchLedMaterials | null>(
+    null
+  );
+  const archMaterialsRef = useRef<ArchLedMaterials | null>(null);
+  const goalPulseRef = useRef(0);
+  const lastGoalTeamRef = useRef<TeamSide>(TeamSide.HOME);
+  const lastSeekVersionRef = useRef(playbackClockRef.seekVersion);
+
+  useEffect(() => {
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: "#e2e8f0",
+      emissive: CANOPY_IDLE_COLOR.clone(),
+      emissiveIntensity: CANOPY_BASE_EMISSIVE_INTENSITY,
+      roughness: 0.25,
+      metalness: 0.25,
+    });
+    const fasciaMat = new THREE.MeshStandardMaterial({
+      color: "#38bdf8",
+      emissive: FASCIA_IDLE_COLOR.clone(),
+      emissiveIntensity: FASCIA_BASE_EMISSIVE_INTENSITY,
+      roughness: 0.28,
+      metalness: 0.28,
+    });
+
+    const bundle = { canopyMat, fasciaMat };
+    archMaterialsRef.current = bundle;
+    setArchMaterials(bundle);
+
+    return () => {
+      archMaterialsRef.current = null;
+      setArchMaterials(null);
+      canopyMat.dispose();
+      fasciaMat.dispose();
+    };
+  }, []);
+
   const ledBannerSpec = useMemo<LedBannerSpec>(
     () => JSON.parse(ledSpecJson) as LedBannerSpec,
     [ledSpecJson]
@@ -244,11 +332,88 @@ export function StadiumShell() {
     ledAssets.endTex.needsUpdate = true;
   }, [ledAssets, ledBannerSpec]);
 
-  useFrame((_, rawDelta) => {
+  useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.1);
     const step = dt * scrollSpeedRef.current;
     ledAssets.sideTex.offset.x = (ledAssets.sideTex.offset.x + step) % 1;
     ledAssets.endTex.offset.x = (ledAssets.endTex.offset.x + step) % 1;
+
+    // Goal-Sync Light Show: mutate shared architectural LED materials directly (zero allocs)
+    const mats = archMaterialsRef.current;
+    if (!mats) return;
+
+    const clockSec = playbackClockRef.current;
+    let targetPulse = 0;
+    let activeTeam = lastGoalTeamRef.current;
+
+    for (let i = 0; i < goalTimings.length; i += 1) {
+      const g = goalTimings[i];
+      const d = clockSec - g.time;
+      if (d >= -0.001 && d <= GOAL_CELEBRATION_WINDOW_S) {
+        let env = 1.0;
+        const fadeStart = GOAL_CELEBRATION_WINDOW_S - 0.8;
+        if (d > fadeStart) {
+          const t = Math.min(1, Math.max(0, (d - fadeStart) / 0.8));
+          env = 1 - t * t * (3 - 2 * t);
+        }
+        if (env >= targetPulse) {
+          targetPulse = env;
+          activeTeam = g.team;
+        }
+      }
+    }
+
+    if (targetPulse > 0) {
+      lastGoalTeamRef.current = activeTeam;
+    }
+
+    const seekChanged =
+      lastSeekVersionRef.current !== playbackClockRef.seekVersion;
+    lastSeekVersionRef.current = playbackClockRef.seekVersion;
+
+    if (seekChanged && targetPulse === 0) {
+      goalPulseRef.current = 0;
+    } else {
+      const alpha = 1 - Math.exp(-8.0 * dt);
+      goalPulseRef.current += (targetPulse - goalPulseRef.current) * alpha;
+      if (goalPulseRef.current < 0.004 && targetPulse === 0) {
+        goalPulseRef.current = 0;
+      }
+    }
+
+    const pulse = goalPulseRef.current;
+    if (pulse <= 0.004) {
+      mats.canopyMat.emissive.copy(CANOPY_IDLE_COLOR);
+      mats.canopyMat.emissiveIntensity = CANOPY_BASE_EMISSIVE_INTENSITY;
+      mats.fasciaMat.emissive.copy(FASCIA_IDLE_COLOR);
+      mats.fasciaMat.emissiveIntensity = FASCIA_BASE_EMISSIVE_INTENSITY;
+      return;
+    }
+
+    const wave = 0.5 + 0.5 * Math.sin(state.clock.elapsedTime * 8.0);
+    if (activeTeam === TeamSide.AWAY) {
+      SCRATCH_GOAL_COLOR.copy(AWAY_GOAL_COLOR).lerp(
+        AWAY_GOAL_PEAK_COLOR,
+        wave * 0.42
+      );
+    } else {
+      SCRATCH_GOAL_COLOR.copy(HOME_GOAL_COLOR).lerp(
+        HOME_GOAL_PEAK_COLOR,
+        wave * 0.35
+      );
+    }
+
+    mats.canopyMat.emissive
+      .copy(CANOPY_IDLE_COLOR)
+      .lerp(SCRATCH_GOAL_COLOR, pulse);
+    mats.canopyMat.emissiveIntensity =
+      CANOPY_BASE_EMISSIVE_INTENSITY + pulse * (0.45 + wave * 0.55);
+
+    mats.fasciaMat.emissive
+      .copy(FASCIA_IDLE_COLOR)
+      .lerp(SCRATCH_GOAL_COLOR, pulse);
+    mats.fasciaMat.emissiveIntensity =
+      FASCIA_BASE_EMISSIVE_INTENSITY + pulse * (0.42 + wave * 0.58);
   });
 
   const layout = useMemo(() => {
@@ -258,6 +423,9 @@ export function StadiumShell() {
     const trusses: InstanceSpec[] = [];
     const roofPanels: InstanceSpec[] = [];
     const fascia: InstanceSpec[] = [];
+    const canopyLeds: InstanceSpec[] = [];
+    const fasciaLeds: InstanceSpec[] = [];
+    const cornerUplights: InstanceSpec[] = [];
 
     const seatPalette = ["#161b24", "#1b222e", "#121720", "#1e2736"];
     const accentRowColor = "#0b3a5c";
@@ -328,13 +496,24 @@ export function StadiumShell() {
         }
       }
 
-      // Mezzanine fascia band with subtle dark-blue architectural light strip
+      // Mezzanine fascia band + flush front architectural LED rail
       const midDist = baseDist + 10.1;
       const midPos: [number, number, number] =
         axis === "z" ? [0, 6.55, sign * midDist] : [sign * midDist, 6.55, 0];
       const midScale: [number, number, number] =
         axis === "z" ? [spanLength, 0.55, 0.45] : [0.45, 0.55, spanLength];
       fascia.push({ position: midPos, scale: midScale });
+
+      const fasciaRailDist = baseDist + 9.83;
+      const fasciaRailPos: [number, number, number] =
+        axis === "z"
+          ? [0, 6.55, sign * fasciaRailDist]
+          : [sign * fasciaRailDist, 6.55, 0];
+      const fasciaRailScale: [number, number, number] =
+        axis === "z"
+          ? [spanLength - 0.4, 0.13, 0.08]
+          : [0.08, 0.13, spanLength - 0.4];
+      fasciaLeds.push({ position: fasciaRailPos, scale: fasciaRailScale });
 
       // Upper tier: 7 rows
       const upperRows = 7;
@@ -418,6 +597,18 @@ export function StadiumShell() {
           ? [spanLength + 4, 0.28, roofSpanDepth]
           : [roofSpanDepth, 0.28, spanLength + 4];
       roofPanels.push({ position: roofPos, scale: roofScale });
+
+      // Inner roof canopy lip LED accent rail (flush along roofMidDist - roofSpanDepth/2 = baseDist + 9.2)
+      const canopyLipDist = baseDist + 9.24;
+      const canopyRailPos: [number, number, number] =
+        axis === "z"
+          ? [0, roofY - 0.12, sign * canopyLipDist]
+          : [sign * canopyLipDist, roofY - 0.12, 0];
+      const canopyRailScale: [number, number, number] =
+        axis === "z"
+          ? [spanLength + 3.6, 0.15, 0.14]
+          : [0.14, 0.15, spanLength + 3.6];
+      canopyLeds.push({ position: canopyRailPos, scale: canopyRailScale });
     };
 
     buildStand("z", -1, 114);
@@ -425,7 +616,7 @@ export function StadiumShell() {
     buildStand("x", -1, 76);
     buildStand("x", 1, 76);
 
-    // 4 architectural corner piers linking the stands smoothly without overlapping roofs
+    // 4 architectural corner piers linking the stands cleanly without overlapping roofs
     const cornerSigns: Array<[-1 | 1, -1 | 1]> = [
       [-1, -1],
       [1, -1],
@@ -440,6 +631,18 @@ export function StadiumShell() {
         position: [sx * (innerHalfX + 5.2), 3.6, sz * (innerHalfZ + 5.2)],
         scale: [9.5, 7.2, 9.5],
       });
+
+      // Architectural corner pier vertical uplight strips on pitch-facing walls above riser
+      cornerUplights.push(
+        {
+          position: [cx - sx * 1.24, 12.6, cz],
+          scale: [0.08, 10.6, 0.18],
+        },
+        {
+          position: [cx, 12.6, cz - sz * 1.24],
+          scale: [0.18, 10.6, 0.08],
+        }
+      );
     }
 
     // Perimeter LED board housings
@@ -483,6 +686,9 @@ export function StadiumShell() {
       trusses,
       roofPanels,
       fascia,
+      canopyLeds,
+      fasciaLeds,
+      cornerUplights,
       ledFrames,
       dugoutFrames,
       dugoutSeats,
@@ -499,7 +705,15 @@ export function StadiumShell() {
     applyInstances(ledFrameRef.current, layout.ledFrames);
     applyInstances(dugoutFrameRef.current, layout.dugoutFrames);
     applyInstances(dugoutSeatsRef.current, layout.dugoutSeats);
-  }, [layout]);
+
+    if (showArchRails && archMaterials) {
+      applyInstances(canopyLedRef.current, layout.canopyLeds);
+      applyInstances(fasciaLedRef.current, layout.fasciaLeds);
+    }
+    if (showCornerUplights && archMaterials) {
+      applyInstances(cornerUplightRef.current, layout.cornerUplights);
+    }
+  }, [layout, archMaterials, showArchRails, showCornerUplights]);
 
   useEffect(() => {
     return () => {
@@ -544,6 +758,34 @@ export function StadiumShell() {
           metalness={0.5}
         />
       </instancedMesh>
+
+      {/* Architectural canopy inner-lip & mezzanine fascia LED rails (HIGH & MEDIUM) */}
+      {showArchRails && archMaterials ? (
+        <>
+          <instancedMesh
+            ref={canopyLedRef}
+            name="stadium-canopy-led-rails"
+            args={[boxGeo, archMaterials.canopyMat, layout.canopyLeds.length]}
+            frustumCulled={false}
+          />
+          <instancedMesh
+            ref={fasciaLedRef}
+            name="stadium-fascia-led-rails"
+            args={[boxGeo, archMaterials.fasciaMat, layout.fasciaLeds.length]}
+            frustumCulled={false}
+          />
+        </>
+      ) : null}
+
+      {/* Architectural corner pier vertical uplight strips (HIGH quality only) */}
+      {showCornerUplights && archMaterials ? (
+        <instancedMesh
+          ref={cornerUplightRef}
+          name="stadium-corner-uplights"
+          args={[boxGeo, archMaterials.canopyMat, layout.cornerUplights.length]}
+          frustumCulled={false}
+        />
+      ) : null}
 
       {/* Outer perimeter structural columns */}
       <instancedMesh

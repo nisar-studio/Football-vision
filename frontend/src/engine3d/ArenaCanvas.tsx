@@ -436,7 +436,7 @@ export function ArenaCanvas({
           <group onClick={handleEmptyTurfClick}>
             <Pitch />
           </group>
-          <StadiumShell />
+          <StadiumShell graphicsQuality={graphicsQuality} />
           <StadiumCrowd graphicsQuality={graphicsQuality} />
           <PlaybackCoordinator />
 
