@@ -344,11 +344,11 @@ export function ArenaCanvas({
   const [adaptiveDpr, setAdaptiveDpr] = useState(1.5);
   const effectiveDpr = Math.min(adaptiveDpr, maxDprForQuality);
 
-  const shadowsProp: "percentage" | "basic" | false =
+  const shadowsProp: "percentage" | false =
     graphicsQuality === GraphicsQuality.HIGH
       ? "percentage"
       : graphicsQuality === GraphicsQuality.MEDIUM
-        ? "basic"
+        ? "percentage"
         : false;
 
   const [webglAvailable] = useState(() => checkWebGLSupport());
@@ -414,15 +414,15 @@ export function ArenaCanvas({
           dpr={[1, effectiveDpr]}
           camera={{
             position: CAMERA_POSES[CameraPreset.INTRO].position,
-            fov: 46,
+            fov: CAMERA_POSES[CameraPreset.INTRO].fov,
             near: 0.5,
-            far: 400,
+            far: 600,
           }}
           gl={{
             antialias: graphicsQuality !== GraphicsQuality.LOW,
             powerPreference: "high-performance",
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.05,
+            toneMappingExposure: 1.12,
           }}
           onPointerMissed={() => selectPlayer(null)}
         >
@@ -439,7 +439,7 @@ export function ArenaCanvas({
           <StadiumLighting graphicsQuality={graphicsQuality} />
           <StadiumAtmosphereParticles graphicsQuality={graphicsQuality} />
           <group onClick={handleEmptyTurfClick}>
-            <Pitch />
+            <Pitch graphicsQuality={graphicsQuality} />
           </group>
           <CornerFlags />
           <StadiumShell graphicsQuality={graphicsQuality} />

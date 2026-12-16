@@ -11,6 +11,7 @@ import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import gsap from "gsap";
 import * as THREE from "three";
+import { SHARED_INTERPOLATED_FRAME } from "../../store/frameBuffer";
 import {
   CameraPreset,
   usePlaybackStore,
@@ -22,6 +23,7 @@ import type { PlayersLayerHandle } from "../entities/PlayersLayer";
 interface CameraPose {
   position: [number, number, number];
   target: [number, number, number];
+  fov: number;
 }
 
 export interface CameraDirectorHandle {
@@ -33,24 +35,30 @@ export const CAMERA_POSES: Record<
   CameraPose
 > = {
   [CameraPreset.INTRO]: {
-    position: [-42, 62, 70],
-    target: [-6, 0, 0],
+    position: [-54, 78, 90],
+    target: [-4, 0, 0],
+    fov: 38,
   },
   [CameraPreset.BROADCAST]: {
-    position: [0, 56, 66],
+    // Telephoto broadcast gantry (36° FOV) pulled back to preserve full-pitch framing without wide-angle warp
+    position: [0, 73, 86],
     target: [0, 0, 0],
+    fov: 36,
   },
   [CameraPreset.TACTICAL_TOP]: {
     position: [0, 96, 5.2],
     target: [0, 0, 0],
+    fov: 46,
   },
   [CameraPreset.TOUCHLINE_VAR]: {
     position: [24, 9.5, 40.5],
     target: [36, 1.2, 0],
+    fov: 42,
   },
   [CameraPreset.GOAL_END]: {
     position: [-59.2, 13.5, 0],
     target: [0, 1.0, 0],
+    fov: 40,
   },
 };
 
@@ -61,6 +69,7 @@ function computeFollowPose(playerPos: THREE.Vector3): CameraPose {
   return {
     position: [playerPos.x + dx, dy, playerPos.z + dz],
     target: [playerPos.x, 1.15, playerPos.z],
+    fov: 40,
   };
 }
 
@@ -78,6 +87,7 @@ export function computeIncidentCameraPose(
     return {
       position: [lineX, 10.8, 39.5],
       target: [lineX, 1.1, targetZ],
+      fov: 42,
     };
   }
 
@@ -95,6 +105,7 @@ export function computeIncidentCameraPose(
   return {
     position: [camX, 10.2, camZ],
     target: [contactX, 0.9, contactZ],
+    fov: 40,
   };
 }
 
@@ -113,8 +124,10 @@ export const CameraDirector = forwardRef<
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const posTweenRef = useRef<gsap.core.Tween | null>(null);
   const targetTweenRef = useRef<gsap.core.Tween | null>(null);
+  const fovTweenRef = useRef<gsap.core.Tween | null>(null);
   const hasPlayedIntroRef = useRef(false);
   const isTweeningRef = useRef(false);
+  const hasUserOrbitedBroadcastRef = useRef(false);
   const lastTrackedPosRef = useRef(new THREE.Vector3());
   const hasTrackedPosRef = useRef(false);
 
@@ -131,13 +144,22 @@ export const CameraDirector = forwardRef<
   const killActiveTweens = useCallback(() => {
     posTweenRef.current?.kill();
     targetTweenRef.current?.kill();
+    fovTweenRef.current?.kill();
     posTweenRef.current = null;
     targetTweenRef.current = null;
+    fovTweenRef.current = null;
     isTweeningRef.current = false;
     if (controlsRef.current) {
       controlsRef.current.enableDamping = true;
     }
   }, []);
+
+  const handleOrbitStart = useCallback(() => {
+    killActiveTweens();
+    if (usePlaybackStore.getState().cameraPreset === CameraPreset.BROADCAST) {
+      hasUserOrbitedBroadcastRef.current = true;
+    }
+  }, [killActiveTweens]);
 
   const animateToPose = useCallback(
     (
@@ -176,6 +198,21 @@ export const CameraDirector = forwardRef<
         ease,
         onUpdate: () => controls.update(),
       });
+
+      if (
+        camera instanceof THREE.PerspectiveCamera &&
+        Math.abs(camera.fov - pose.fov) > 0.05
+      ) {
+        fovTweenRef.current = gsap.to(camera, {
+          fov: pose.fov,
+          duration,
+          ease,
+          onUpdate: () => {
+            camera.updateProjectionMatrix();
+            controls.update();
+          },
+        });
+      }
     },
     [camera, killActiveTweens]
   );
@@ -183,6 +220,7 @@ export const CameraDirector = forwardRef<
   const focusOnIncident = useCallback(
     (incident: IncidentDetail) => {
       hasTrackedPosRef.current = false;
+      hasUserOrbitedBroadcastRef.current = false;
       const isOffside =
         incident.event.event_type === MatchEventType.OFFSIDE ||
         incident.rule_verdict?.rule_code === "LAW_11_OFFSIDE";
@@ -213,6 +251,10 @@ export const CameraDirector = forwardRef<
       introPose.position[1],
       introPose.position[2]
     );
+    if (camera instanceof THREE.PerspectiveCamera) {
+      camera.fov = introPose.fov;
+      camera.updateProjectionMatrix();
+    }
     controls.target.set(
       introPose.target[0],
       introPose.target[1],
@@ -221,6 +263,7 @@ export const CameraDirector = forwardRef<
     controls.update();
 
     hasPlayedIntroRef.current = true;
+    hasUserOrbitedBroadcastRef.current = false;
     setActivePresetLabel(CameraPreset.BROADCAST);
     animateToPose(
       CAMERA_POSES[CameraPreset.BROADCAST],
@@ -232,8 +275,10 @@ export const CameraDirector = forwardRef<
       hasPlayedIntroRef.current = false;
       posTweenRef.current?.kill();
       targetTweenRef.current?.kill();
+      fovTweenRef.current?.kill();
       posTweenRef.current = null;
       targetTweenRef.current = null;
+      fovTweenRef.current = null;
       isTweeningRef.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -256,6 +301,7 @@ export const CameraDirector = forwardRef<
       return;
     }
     lastHandledTriggerRef.current = presetTrigger;
+    hasUserOrbitedBroadcastRef.current = false;
 
     if (cameraPreset === CameraPreset.PLAYER_FOLLOW) {
       if (!selectedPlayerId) {
@@ -297,18 +343,92 @@ export const CameraDirector = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPlayerId]);
 
-  // Follow player's world delta while preserving user's manual OrbitControls angle & zoom
-  useFrame(() => {
-    if (
-      cameraPreset !== CameraPreset.PLAYER_FOLLOW ||
-      !selectedPlayerId ||
-      isTweeningRef.current
-    ) {
+  useFrame((_, rawDelta) => {
+    if (isTweeningRef.current) {
       return;
     }
     const controls = controlsRef.current;
+    if (!controls) return;
+
+    // Telephoto broadcast operator inertia tracking slightly ahead of ball velocity
+    if (
+      cameraPreset === CameraPreset.BROADCAST &&
+      !activeIncident &&
+      !hasUserOrbitedBroadcastRef.current
+    ) {
+      const dt = Math.min(rawDelta, 0.05);
+      const broadcastPose = CAMERA_POSES[CameraPreset.BROADCAST];
+
+      let targetGoalX = broadcastPose.target[0];
+      let targetGoalZ = broadcastPose.target[2];
+
+      if (SHARED_INTERPOLATED_FRAME.valid) {
+        const ball = SHARED_INTERPOLATED_FRAME.ball;
+        const leadX = THREE.MathUtils.clamp(
+          ball.x + ball.vx * 0.45,
+          -48.0,
+          48.0
+        );
+        const leadZ = THREE.MathUtils.clamp(
+          ball.z + ball.vz * 0.45,
+          -32.0,
+          32.0
+        );
+        targetGoalX = THREE.MathUtils.clamp(leadX * 0.36, -17.5, 17.5);
+        targetGoalZ = THREE.MathUtils.clamp(leadZ * 0.28, -8.5, 8.5);
+      }
+
+      const camGoalX = broadcastPose.position[0] + targetGoalX * 0.56;
+      const camGoalY = broadcastPose.position[1];
+      const camGoalZ = broadcastPose.position[2] + targetGoalZ * 0.24;
+
+      controls.target.x = THREE.MathUtils.damp(
+        controls.target.x,
+        targetGoalX,
+        2.8,
+        dt
+      );
+      controls.target.y = THREE.MathUtils.damp(
+        controls.target.y,
+        broadcastPose.target[1],
+        3.2,
+        dt
+      );
+      controls.target.z = THREE.MathUtils.damp(
+        controls.target.z,
+        targetGoalZ,
+        2.8,
+        dt
+      );
+
+      camera.position.x = THREE.MathUtils.damp(
+        camera.position.x,
+        camGoalX,
+        2.1,
+        dt
+      );
+      camera.position.y = THREE.MathUtils.damp(
+        camera.position.y,
+        camGoalY,
+        2.4,
+        dt
+      );
+      camera.position.z = THREE.MathUtils.damp(
+        camera.position.z,
+        camGoalZ,
+        2.1,
+        dt
+      );
+      controls.update();
+      return;
+    }
+
+    // Follow player's world delta while preserving user's manual OrbitControls angle & zoom
+    if (cameraPreset !== CameraPreset.PLAYER_FOLLOW || !selectedPlayerId) {
+      return;
+    }
     const group = playersLayerRef?.current?.getPlayerGroup(selectedPlayerId);
-    if (!controls || !group) return;
+    if (!group) return;
 
     SCRATCH_PLAYER_POS.copy(group.position);
     if (!hasTrackedPosRef.current) {
@@ -336,10 +456,10 @@ export const CameraDirector = forwardRef<
       enableDamping
       dampingFactor={0.07}
       minDistance={6}
-      maxDistance={150}
+      maxDistance={210}
       minPolarAngle={0.04}
       maxPolarAngle={Math.PI / 2 - 0.04}
-      onStart={killActiveTweens}
+      onStart={handleOrbitStart}
       onChange={() => {
         const controls = controlsRef.current;
         if (!controls) return;
