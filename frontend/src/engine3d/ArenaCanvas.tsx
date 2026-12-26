@@ -457,6 +457,7 @@ export function ArenaCanvas({
           <PlayersLayer
             ref={playersLayerRef}
             showJerseyBadges={showJerseyBadges}
+            graphicsQuality={graphicsQuality}
           />
 
           <PossessionEffects />

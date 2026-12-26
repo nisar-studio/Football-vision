@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { frameBuffer } from "../../store/frameBuffer";
@@ -16,12 +16,30 @@ const DEFENDER_COLOR = "#00A3FF";
 const ATTACKER_INFRINGEMENT_COLOR = "#EF4444";
 const ATTACKER_ONSIDE_COLOR = "#F59E0B";
 
+interface OffsideSceneData {
+  defenderLineX: number;
+  attackerX: number;
+  attackerZ: number;
+  verticalPlaneGeo: THREE.PlaneGeometry;
+  laserStripGeo: THREE.PlaneGeometry;
+  defPlaneMat: THREE.MeshBasicMaterial;
+  defLaserMat: THREE.MeshBasicMaterial;
+  attPlaneMat: THREE.MeshBasicMaterial;
+  attLaserMat: THREE.MeshBasicMaterial;
+  passArcLine: THREE.Line | null;
+  arcGeo: THREE.BufferGeometry | null;
+  arcMat: THREE.LineDashedMaterial | null;
+  badgeTex: THREE.CanvasTexture;
+  badgeMat: THREE.SpriteMaterial;
+}
+
 export function OffsidePlane() {
   const activeIncident = useUIStore((state) => state.activeIncident);
   const showRuleOverlays = useUIStore((state) => state.showRuleOverlays);
 
   const defLaserMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const attLaserMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const [sceneData, setSceneData] = useState<OffsideSceneData | null>(null);
 
   const isOffsideIncident =
     showRuleOverlays &&
@@ -30,9 +48,13 @@ export function OffsidePlane() {
     (activeIncident.event.event_type === MatchEventType.OFFSIDE ||
       activeIncident.rule_verdict.rule_code === "LAW_11_OFFSIDE");
 
-  const sceneData = useMemo(() => {
+  // StrictMode-safe creation & disposal of offside plane geometries, materials & callout CanvasTexture
+  useEffect(() => {
     if (!isOffsideIncident || !activeIncident?.rule_verdict) {
-      return null;
+      defLaserMatRef.current = null;
+      attLaserMatRef.current = null;
+      setSceneData(null);
+      return;
     }
 
     const { event, rule_verdict: rv } = activeIncident;
@@ -51,7 +73,6 @@ export function OffsidePlane() {
     );
     const attackerZ = freezeAttacker?.position.z ?? event.position?.z ?? 0;
 
-    // Locate pass origin at release tick for the dashed trajectory arc
     const passEvent = frameBuffer
       .getEvents()
       .find(
@@ -80,7 +101,6 @@ export function OffsidePlane() {
     const targetX = event.position?.x ?? attackerX;
     const targetZ = event.position?.z ?? attackerZ;
 
-    // Static shared geometries built once per active incident
     const verticalPlaneGeo = new THREE.PlaneGeometry(
       OVERLAY_PITCH_WIDTH,
       PLANE_HEIGHT
@@ -117,7 +137,6 @@ export function OffsidePlane() {
       side: THREE.DoubleSide,
     });
 
-    // Build parabolic pass trajectory line
     const arcDist = Math.hypot(targetX - passOriginX, targetZ - passOriginZ);
     let passArcLine: THREE.Line | null = null;
     let arcGeo: THREE.BufferGeometry | null = null;
@@ -165,7 +184,7 @@ export function OffsidePlane() {
       depthWrite: false,
     });
 
-    return {
+    const created: OffsideSceneData = {
       defenderLineX,
       attackerX,
       attackerZ,
@@ -181,32 +200,27 @@ export function OffsidePlane() {
       badgeTex,
       badgeMat,
     };
-  }, [isOffsideIncident, activeIncident]);
 
-  useEffect(() => {
-    if (!sceneData) {
-      defLaserMatRef.current = null;
-      attLaserMatRef.current = null;
-      return;
-    }
-    defLaserMatRef.current = sceneData.defLaserMat;
-    attLaserMatRef.current = sceneData.attLaserMat;
+    defLaserMatRef.current = defLaserMat;
+    attLaserMatRef.current = attLaserMat;
+    setSceneData(created);
 
     return () => {
       defLaserMatRef.current = null;
       attLaserMatRef.current = null;
-      sceneData.verticalPlaneGeo.dispose();
-      sceneData.laserStripGeo.dispose();
-      sceneData.defPlaneMat.dispose();
-      sceneData.defLaserMat.dispose();
-      sceneData.attPlaneMat.dispose();
-      sceneData.attLaserMat.dispose();
-      sceneData.arcGeo?.dispose();
-      sceneData.arcMat?.dispose();
-      sceneData.badgeTex.dispose();
-      sceneData.badgeMat.dispose();
+      created.verticalPlaneGeo.dispose();
+      created.laserStripGeo.dispose();
+      created.defPlaneMat.dispose();
+      created.defLaserMat.dispose();
+      created.attPlaneMat.dispose();
+      created.attLaserMat.dispose();
+      created.arcGeo?.dispose();
+      created.arcMat?.dispose();
+      created.badgeTex.dispose();
+      created.badgeMat.dispose();
+      setSceneData(null);
     };
-  }, [sceneData]);
+  }, [isOffsideIncident, activeIncident]);
 
   useFrame((state) => {
     if (!defLaserMatRef.current || !attLaserMatRef.current) return;

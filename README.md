@@ -1,6 +1,6 @@
 # FOOTBALL VISION — See the Game Beyond the Score.
 
-**Football Vision** (`v1.4.0`) is a decoupled 3D tactical match intelligence and officiating platform combining deterministic match physics, IFAB rule evaluation, spatial analytics, Hudl StatsBomb Open Data 360° reconstruction, live event telemetry, interactive referee quizzes, and evidence-grounded Gemini explanations.
+**Football Vision** (`v2.0.0`) is a decoupled 3D tactical match intelligence and officiating platform combining deterministic match physics, IFAB rule evaluation, spatial analytics, Hudl StatsBomb Open Data 360° reconstruction, live event telemetry, interactive referee quizzes, and evidence-grounded Gemini explanations.
 
 ---
 
@@ -64,7 +64,9 @@ Every match summary, frame payload, event stream, and UI badge enforces explicit
 - **Historical StatsBomb**: `GET /api/v1/historical/statsbomb/catalog`, `POST /api/v1/historical/statsbomb/import`
 - **Live & Learning**: `GET /api/v1/live/matches`, `GET /api/v1/live/matches/{external_match_id}`, `WS /api/v1/ws/live/{external_match_id}`, `GET /api/v1/learning/modules`, `GET /api/v1/learning/quizzes`
 
-### Broadcast 3D & Tactical Upgrades (`v1.1`–`v1.4`)
+### Broadcast 3D & Tactical Upgrades (`v1.1`–`v2.0`)
+
+- **v2.0 Broadcast Realism & Mixamo Skeletal Athletes**: ACES Filmic rendering with baked procedural HDR `PMREMGenerator` IBL, custom GLSL night sky dome, wet PBR turf (normal/roughness maps, mowing sheen, wear patches), warm amber VIP hospitality skyboxes, brushed-steel roof trusses, twin score/clock jumbotrons, curved smoked-glass touchline dugouts, `36°` telephoto Broadcast camera with ball-lead operator inertia, and 22 Mixamo FBX skeletal athletes with velocity-matched `AnimationMixer` cross-fading (`Idle`, `Jog`, `Sprint`, `Kick`, `Tackle`).
 
 - **Voronoi Live Pitch Control & Elastic Defensive Block Lines**: 1-draw-call GLSL Voronoi ownership shader (`PitchControlOverlay`) plus real-time flexing back-four defensive & midfield block ribbons (`DefensiveLinesOverlay`).
 - **Broadcast 3D Shot Arcs & Goal Presentations**: 3D ball-trajectory shot arcs with floating HUD metrics (`km/h • m • xG`) and lower-third `GoalBannerOverlay`.
