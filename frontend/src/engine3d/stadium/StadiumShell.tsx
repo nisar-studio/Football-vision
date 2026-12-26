@@ -15,12 +15,18 @@ import {
 interface InstanceSpec {
   position: [number, number, number];
   scale: [number, number, number];
+  rotationX?: number;
   rotationY?: number;
+  rotationZ?: number;
   color?: string;
 }
 
 const LED_CANVAS_WIDTH = 1024;
 const LED_CANVAS_HEIGHT = 64;
+const VIP_CANVAS_WIDTH = 1024;
+const VIP_CANVAS_HEIGHT = 128;
+const JUMBO_CANVAS_WIDTH = 1024;
+const JUMBO_CANVAS_HEIGHT = 256;
 const GOAL_CELEBRATION_WINDOW_S = 3.5;
 
 const CANOPY_IDLE_COLOR = new THREE.Color("#BAE6FD");
@@ -44,7 +50,11 @@ function applyInstances(
   for (let i = 0; i < specs.length; i++) {
     const s = specs[i];
     dummy.position.set(s.position[0], s.position[1], s.position[2]);
-    dummy.rotation.set(0, s.rotationY ?? 0, 0);
+    dummy.rotation.set(
+      s.rotationX ?? 0,
+      s.rotationY ?? 0,
+      s.rotationZ ?? 0
+    );
     dummy.scale.set(s.scale[0], s.scale[1], s.scale[2]);
     dummy.updateMatrix();
     mesh.setMatrixAt(i, dummy.matrix);
@@ -64,6 +74,7 @@ interface LedBannerSpec {
   awayLabel: string;
   homeScore: number;
   awayScore: number;
+  clockMinute: number;
   hasMatch: boolean;
   dataSource: DataSourceType | null;
   goalPulse: boolean;
@@ -83,7 +94,6 @@ function paintLedCanvas(canvas: HTMLCanvasElement, spec: LedBannerSpec): void {
     ctx.fillStyle = "#0a2a19";
     ctx.fillRect(0, 5, w, h - 10);
 
-    // Crisp pitch-green top/bottom rails
     ctx.fillStyle = "#22C55E";
     ctx.fillRect(0, 3, w, 4);
     ctx.fillRect(0, h - 7, w, 4);
@@ -110,7 +120,6 @@ function paintLedCanvas(canvas: HTMLCanvasElement, spec: LedBannerSpec): void {
   ctx.fillStyle = "#0a111d";
   ctx.fillRect(0, 5, w, h - 10);
 
-  // Restrained electric-blue top/bottom rails
   ctx.fillStyle = "#00A3FF";
   ctx.fillRect(0, 4, w, 3);
   ctx.fillRect(0, h - 7, w, 3);
@@ -146,26 +155,158 @@ function paintLedCanvas(canvas: HTMLCanvasElement, spec: LedBannerSpec): void {
   ctx.fillText(rightText, w * 0.81, h * 0.5 + 1, w * 0.32);
 }
 
+function paintVipSkyboxCanvas(canvas: HTMLCanvasElement): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const w = VIP_CANVAS_WIDTH;
+  const h = VIP_CANVAS_HEIGHT;
+
+  ctx.fillStyle = "#120c06";
+  ctx.fillRect(0, 0, w, h);
+
+  // 8 executive skybox hospitality bays with warm architectural amber/gold variance
+  const suites = 8;
+  const suiteW = w / suites;
+  const suiteWarmths = [0.95, 0.78, 1.0, 0.84, 0.92, 0.68, 0.96, 0.82];
+
+  for (let i = 0; i < suites; i++) {
+    const sx = i * suiteW;
+    const warm = suiteWarmths[i % suiteWarmths.length];
+
+    // Recessed interior suite glow gradient (brighter ceiling chandeliers -> amber lounge)
+    const grad = ctx.createLinearGradient(sx, 8, sx, h - 8);
+    grad.addColorStop(0.0, `rgba(253, 224, 138, ${0.9 * warm})`);
+    grad.addColorStop(0.28, `rgba(245, 166, 66, ${0.86 * warm})`);
+    grad.addColorStop(0.75, `rgba(180, 95, 22, ${0.68 * warm})`);
+    grad.addColorStop(1.0, `rgba(48, 22, 8, 0.85)`);
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(sx + 6, 10, suiteW - 12, h - 20);
+
+    // Subtle interior pendant lamp hotspots
+    for (let l = 0; l < 2; l++) {
+      const lx = sx + (l + 0.5) * (suiteW * 0.5);
+      const bulb = ctx.createRadialGradient(lx, 24, 2, lx, 24, 34);
+      bulb.addColorStop(0.0, `rgba(255, 247, 214, ${0.85 * warm})`);
+      bulb.addColorStop(1.0, "rgba(245, 166, 66, 0.0)");
+      ctx.fillStyle = bulb;
+      ctx.fillRect(sx + 6, 10, suiteW - 12, h - 20);
+    }
+
+    // Subtle hospitality balcony parapet / interior silhouettes
+    ctx.fillStyle = "rgba(18, 11, 5, 0.55)";
+    ctx.fillRect(sx + 6, h - 30, suiteW - 12, 20);
+
+    // Fine window transom mullions inside each suite
+    ctx.fillStyle = "#0b0e14";
+    ctx.fillRect(sx + suiteW * 0.5 - 1.5, 10, 3, h - 20);
+    ctx.fillRect(sx, 0, 6, h);
+    ctx.fillRect(sx + suiteW - 6, 0, 6, h);
+  }
+
+  // Sleek horizontal upper/lower glass mullion caps
+  ctx.fillStyle = "#090c12";
+  ctx.fillRect(0, 0, w, 10);
+  ctx.fillRect(0, h - 10, w, 10);
+}
+
+function paintJumbotronCanvas(
+  canvas: HTMLCanvasElement,
+  spec: LedBannerSpec
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const w = JUMBO_CANVAS_WIDTH;
+  const h = JUMBO_CANVAS_HEIGHT;
+
+  // Deep matte stadium scoreboard backing
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, "#070c16");
+  bg.addColorStop(0.5, "#0b1424");
+  bg.addColorStop(1, "#060911");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle LED pixel matrix scanlines
+  ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
+  for (let y = 0; y < h; y += 6) {
+    ctx.fillRect(0, y, w, 2);
+  }
+
+  const accentHex = spec.goalPulse ? "#22C55E" : "#00A3FF";
+
+  // Top & bottom stadium LED borders
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, w, 6);
+  ctx.fillRect(0, h - 6, w, 6);
+
+  // Team accent end-caps
+  ctx.fillStyle = "#00A3FF";
+  ctx.fillRect(28, 36, 10, h - 72);
+  ctx.fillStyle = "#E4E4E7";
+  ctx.fillRect(w - 38, 36, 10, h - 72);
+
+  // Top broadcast strip
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = spec.goalPulse ? "#86EFAC" : "#7DD3FC";
+  ctx.font = "700 22px ui-monospace, SFMono-Regular, Menlo, monospace";
+  const topLine = spec.goalPulse
+    ? "GOAL CONFIRMED  •  FOOTBALL VISION STADIUM"
+    : spec.dataSource === DataSourceType.HISTORICAL_RECONSTRUCTED
+      ? "HISTORICAL 360° RECONSTRUCTION  •  FOOTBALL VISION"
+      : "CHAMPIONS NIGHT BROADCAST  •  FOOTBALL VISION";
+  ctx.fillText(topLine, w * 0.5, 44);
+
+  // Center main headline: HOME 1 - 0 AWAY • 64' • FOOTBALL VISION
+  const minuteStr = spec.hasMatch ? `${spec.clockMinute}'` : "0'";
+  const headline = spec.hasMatch
+    ? `${spec.homeLabel} ${spec.homeScore} - ${spec.awayScore} ${spec.awayLabel}  •  ${minuteStr}  •  FOOTBALL VISION`
+    : `HOME 0 - 0 AWAY  •  0'  •  FOOTBALL VISION`;
+
+  ctx.fillStyle = "#F8FAFC";
+  ctx.font = "800 50px Inter, system-ui, sans-serif";
+  ctx.fillText(headline, w * 0.5, h * 0.54, w - 120);
+
+  // Bottom subline
+  ctx.fillStyle = "#94A3B8";
+  ctx.font = "600 18px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(
+    "UMDC 105M × 68M  •  60HZ INTERPOLATION  •  RULE & TACTICAL VISION",
+    w * 0.5,
+    h - 38
+  );
+}
+
 function createSharedLedAssets(): {
   canvas: HTMLCanvasElement;
   sideTex: THREE.CanvasTexture;
   endTex: THREE.CanvasTexture;
+  vipCanvas: HTMLCanvasElement;
+  vipSideTex: THREE.CanvasTexture;
+  vipEndTex: THREE.CanvasTexture;
+  jumboCanvas: HTMLCanvasElement;
+  jumboTex: THREE.CanvasTexture;
 } {
   const canvas = document.createElement("canvas");
   canvas.width = LED_CANVAS_WIDTH;
   canvas.height = LED_CANVAS_HEIGHT;
 
-  paintLedCanvas(canvas, {
+  const initSpec: LedBannerSpec = {
     homeLabel: "HOME",
     awayLabel: "AWAY",
     homeScore: 0,
     awayScore: 0,
+    clockMinute: 0,
     hasMatch: false,
     dataSource: null,
     goalPulse: false,
-  });
+  };
+  paintLedCanvas(canvas, initSpec);
 
-  const makeTex = (repeatX: number): THREE.CanvasTexture => {
+  const makeLedTex = (repeatX: number): THREE.CanvasTexture => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
@@ -176,10 +317,43 @@ function createSharedLedAssets(): {
     return tex;
   };
 
+  const vipCanvas = document.createElement("canvas");
+  vipCanvas.width = VIP_CANVAS_WIDTH;
+  vipCanvas.height = VIP_CANVAS_HEIGHT;
+  paintVipSkyboxCanvas(vipCanvas);
+
+  const makeVipTex = (repeatX: number): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(vipCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.repeat.set(repeatX, 1);
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const jumboCanvas = document.createElement("canvas");
+  jumboCanvas.width = JUMBO_CANVAS_WIDTH;
+  jumboCanvas.height = JUMBO_CANVAS_HEIGHT;
+  paintJumbotronCanvas(jumboCanvas, initSpec);
+
+  const jumboTex = new THREE.CanvasTexture(jumboCanvas);
+  jumboTex.colorSpace = THREE.SRGBColorSpace;
+  jumboTex.wrapS = THREE.ClampToEdgeWrapping;
+  jumboTex.wrapT = THREE.ClampToEdgeWrapping;
+  jumboTex.anisotropy = 8;
+  jumboTex.needsUpdate = true;
+
   return {
     canvas,
-    sideTex: makeTex(3),
-    endTex: makeTex(2),
+    sideTex: makeLedTex(3),
+    endTex: makeLedTex(2),
+    vipCanvas,
+    vipSideTex: makeVipTex(4),
+    vipEndTex: makeVipTex(2.5),
+    jumboCanvas,
+    jumboTex,
   };
 }
 
@@ -187,9 +361,15 @@ interface ShellStaticAssets {
   boxGeo: THREE.BoxGeometry;
   seatGeo: THREE.BoxGeometry;
   columnGeo: THREE.CylinderGeometry;
+  dugoutCanopyGeo: THREE.CylinderGeometry;
+  dugoutGlassMat: THREE.MeshStandardMaterial;
   ledCanvas: HTMLCanvasElement;
   sideTex: THREE.CanvasTexture;
   endTex: THREE.CanvasTexture;
+  vipSideTex: THREE.CanvasTexture;
+  vipEndTex: THREE.CanvasTexture;
+  jumboCanvas: HTMLCanvasElement;
+  jumboTex: THREE.CanvasTexture;
 }
 
 interface ArchLedMaterials {
@@ -220,11 +400,13 @@ export function StadiumShell({
   const cornerUplightRef = useRef<THREE.InstancedMesh | null>(null);
   const ledFrameRef = useRef<THREE.InstancedMesh | null>(null);
   const dugoutFrameRef = useRef<THREE.InstancedMesh | null>(null);
+  const dugoutTrimRef = useRef<THREE.InstancedMesh | null>(null);
   const dugoutSeatsRef = useRef<THREE.InstancedMesh | null>(null);
 
   const matchEvents = usePlaybackStore((state) => state.matchEvents);
   const showArchRails = graphicsQuality !== GraphicsQuality.LOW;
   const showCornerUplights = graphicsQuality === GraphicsQuality.HIGH;
+  const showDetailedTrusses = graphicsQuality !== GraphicsQuality.LOW;
 
   const goalTimings = useMemo<GoalTiming[]>(() => {
     const entries: GoalTiming[] = [];
@@ -240,8 +422,7 @@ export function StadiumShell({
     return entries;
   }, [matchEvents]);
 
-  // Primitive serialized selector guarantees StadiumShell re-renders and repaints
-  // the LED canvas strictly on discrete score, source, or goal-pulse transitions.
+  // Primitive serialized selector updates LED banners & Jumbotrons strictly on discrete transitions
   const ledSpecJson = usePlaybackStore((state) => {
     const detail = state.activeMatchDetail;
     const events = state.matchEvents;
@@ -266,11 +447,14 @@ export function StadiumShell({
 
     const rawHome = detail?.home_team.short_code ?? "HOME";
     const rawAway = detail?.away_team.short_code ?? "AWAY";
+    const clockMinute = detail ? Math.floor(Math.max(0, t) / 60) : 0;
+
     const spec: LedBannerSpec = {
       homeLabel: rawHome === "HOM" ? "HOME" : rawHome,
       awayLabel: rawAway === "AWY" ? "AWAY" : rawAway,
       homeScore,
       awayScore,
+      clockMinute,
       hasMatch: detail !== null,
       dataSource: detail?.data_source ?? null,
       goalPulse,
@@ -287,20 +471,47 @@ export function StadiumShell({
   const lastGoalTeamRef = useRef<TeamSide>(TeamSide.HOME);
   const lastSeekVersionRef = useRef(playbackClockRef.seekVersion);
 
-  // StrictMode-safe creation & disposal of shell geometries and shared LED CanvasTextures
+  // StrictMode-safe creation & disposal of shell geometries and shared CanvasTextures
   useEffect(() => {
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
     const seatGeo = new THREE.BoxGeometry(0.46, 0.44, 0.48);
     const columnGeo = new THREE.CylinderGeometry(0.45, 0.55, 1, 10);
+    // Curved smoked-glass dugout shelter arching smoothly over bench seats (theta [0.25pi..1.07pi])
+    const dugoutCanopyGeo = new THREE.CylinderGeometry(
+      1.52,
+      1.52,
+      9.4,
+      16,
+      1,
+      true,
+      Math.PI * 0.25,
+      Math.PI * 0.82
+    );
+    const dugoutGlassMat = new THREE.MeshStandardMaterial({
+      color: "#0b1829",
+      transparent: true,
+      opacity: 0.48,
+      roughness: 0.14,
+      metalness: 0.36,
+      envMapIntensity: 1.25,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
     const led = createSharedLedAssets();
 
     const created: ShellStaticAssets = {
       boxGeo,
       seatGeo,
       columnGeo,
+      dugoutCanopyGeo,
+      dugoutGlassMat,
       ledCanvas: led.canvas,
       sideTex: led.sideTex,
       endTex: led.endTex,
+      vipSideTex: led.vipSideTex,
+      vipEndTex: led.vipEndTex,
+      jumboCanvas: led.jumboCanvas,
+      jumboTex: led.jumboTex,
     };
     setShellAssets(created);
 
@@ -308,8 +519,13 @@ export function StadiumShell({
       boxGeo.dispose();
       seatGeo.dispose();
       columnGeo.dispose();
+      dugoutCanopyGeo.dispose();
+      dugoutGlassMat.dispose();
       led.sideTex.dispose();
       led.endTex.dispose();
+      led.vipSideTex.dispose();
+      led.vipEndTex.dispose();
+      led.jumboTex.dispose();
       setShellAssets(null);
     };
   }, []);
@@ -352,12 +568,15 @@ export function StadiumShell({
   const scrollSpeedRef = useRef(0.055);
   scrollSpeedRef.current = ledBannerSpec.goalPulse ? 0.11 : 0.055;
 
-  // Redraw shared 1024x64 LED canvas ONLY on discrete score/source/goal-pulse transitions
+  // Redraw pitchside LED + Twin Jumbotron CanvasTextures strictly on discrete score/minute transitions
   useEffect(() => {
     if (!shellAssets) return;
     paintLedCanvas(shellAssets.ledCanvas, ledBannerSpec);
     shellAssets.sideTex.needsUpdate = true;
     shellAssets.endTex.needsUpdate = true;
+
+    paintJumbotronCanvas(shellAssets.jumboCanvas, ledBannerSpec);
+    shellAssets.jumboTex.needsUpdate = true;
   }, [shellAssets, ledBannerSpec]);
 
   useFrame((state, rawDelta) => {
@@ -368,7 +587,6 @@ export function StadiumShell({
     shellAssets.sideTex.offset.x = (shellAssets.sideTex.offset.x + step) % 1;
     shellAssets.endTex.offset.x = (shellAssets.endTex.offset.x + step) % 1;
 
-    // Goal-Sync Light Show: mutate shared architectural LED materials directly (zero allocs)
     const mats = archMaterialsRef.current;
     if (!mats) return;
 
@@ -463,7 +681,6 @@ export function StadiumShell({
     const innerHalfX = 60.8;
     const innerHalfZ = 41.8;
 
-    // Helper to build a straight stand along X or Z
     const buildStand = (
       axis: "x" | "z",
       sign: -1 | 1,
@@ -495,7 +712,6 @@ export function StadiumShell({
             : [stepOut + 0.08, lowerStepUp, spanLength];
         risers.push({ position: pos, scale });
 
-        // Individual seats on this row
         const seatStep = 1.75;
         const count = Math.floor((spanLength - 3.0) / seatStep);
         const startOffset = -((count - 1) * seatStep) / 2;
@@ -526,26 +742,51 @@ export function StadiumShell({
         }
       }
 
-      // Mezzanine fascia band + flush front architectural LED rail
-      const midDist = baseDist + 10.1;
+      // Recessed VIP Hospitality Skybox backing wall + sill (between Lower Top y=5.74 and Upper Base y=7.30)
+      const vipBackDist = baseDist + 10.12;
+      risers.push({
+        position:
+          axis === "z"
+            ? [0, 6.42, sign * vipBackDist]
+            : [sign * vipBackDist, 6.42, 0],
+        scale:
+          axis === "z"
+            ? [spanLength, 1.38, 0.42]
+            : [0.42, 1.38, spanLength],
+      });
+
+      const vipSillDist = baseDist + 9.75;
+      risers.push({
+        position:
+          axis === "z"
+            ? [0, 5.7, sign * vipSillDist]
+            : [sign * vipSillDist, 5.7, 0],
+        scale:
+          axis === "z"
+            ? [spanLength, 0.16, 0.65]
+            : [0.65, 0.16, spanLength],
+      });
+
+      // Upper-tier front cornice fascia band & LED rail sitting directly atop the VIP skybox glazing
+      const midDist = baseDist + 9.85;
       const midPos: [number, number, number] =
-        axis === "z" ? [0, 6.55, sign * midDist] : [sign * midDist, 6.55, 0];
+        axis === "z" ? [0, 7.16, sign * midDist] : [sign * midDist, 7.16, 0];
       const midScale: [number, number, number] =
-        axis === "z" ? [spanLength, 0.55, 0.45] : [0.45, 0.55, spanLength];
+        axis === "z" ? [spanLength, 0.34, 0.62] : [0.62, 0.34, spanLength];
       fascia.push({ position: midPos, scale: midScale });
 
-      const fasciaRailDist = baseDist + 9.83;
+      const fasciaRailDist = baseDist + 9.52;
       const fasciaRailPos: [number, number, number] =
         axis === "z"
-          ? [0, 6.55, sign * fasciaRailDist]
-          : [sign * fasciaRailDist, 6.55, 0];
+          ? [0, 7.16, sign * fasciaRailDist]
+          : [sign * fasciaRailDist, 7.16, 0];
       const fasciaRailScale: [number, number, number] =
         axis === "z"
-          ? [spanLength - 0.4, 0.13, 0.08]
-          : [0.08, 0.13, spanLength - 0.4];
+          ? [spanLength - 0.4, 0.12, 0.08]
+          : [0.08, 0.12, spanLength - 0.4];
       fasciaLeds.push({ position: fasciaRailPos, scale: fasciaRailScale });
 
-      // Upper tier: 7 rows
+      // Upper tier: 7 rows (coordinates aligned with StadiumCrowd.tsx)
       const upperRows = 7;
       const upperStepUp = 0.78;
       const upperStartDist = baseDist + 10.6;
@@ -590,12 +831,18 @@ export function StadiumShell({
         }
       }
 
-      // Outer structural columns + cantilevered roof trusses + canopy deck
+      // Outer structural columns + cantilevered brushed-steel trusses + angled tension struts + roof deck
       const outerDist = baseDist + 20.4;
       const roofInnerDist = baseDist + 9.8;
       const roofMidDist = (outerDist + roofInnerDist) / 2;
       const roofSpanDepth = outerDist - roofInnerDist + 1.2;
       const roofY = 18.2;
+
+      const diagOuter = outerDist - 0.4;
+      const diagInner = baseDist + 10.6;
+      const diagMidDist = (diagOuter + diagInner) * 0.5;
+      const diagLen = Math.hypot(diagOuter - diagInner, roofY - 0.36 - 14.3);
+      const diagPitch = Math.atan2(roofY - 0.36 - 14.3, diagOuter - diagInner);
 
       const colCount = axis === "z" ? 9 : 6;
       const colSpan = spanLength - 6.0;
@@ -607,15 +854,49 @@ export function StadiumShell({
             : [sign * outerDist, roofY / 2, along];
         columns.push({ position: colPos, scale: [1, roofY, 1] });
 
+        // Primary horizontal steel cantilever girder
         const trussPos: [number, number, number] =
           axis === "z"
-            ? [along, roofY - 0.35, sign * roofMidDist]
-            : [sign * roofMidDist, roofY - 0.35, along];
+            ? [along, roofY - 0.32, sign * roofMidDist]
+            : [sign * roofMidDist, roofY - 0.32, along];
         const trussScale: [number, number, number] =
           axis === "z"
-            ? [0.42, 0.55, roofSpanDepth]
-            : [roofSpanDepth, 0.55, 0.42];
+            ? [0.44, 0.56, roofSpanDepth]
+            : [roofSpanDepth, 0.56, 0.44];
         trusses.push({ position: trussPos, scale: trussScale });
+
+        if (showDetailedTrusses) {
+          // Angled cantilever tension tie reaching from perimeter column up toward canopy lip
+          const diagPos: [number, number, number] =
+            axis === "z"
+              ? [along, 16.07, sign * diagMidDist]
+              : [sign * diagMidDist, 16.07, along];
+          const diagScale: [number, number, number] =
+            axis === "z" ? [0.22, 0.26, diagLen] : [diagLen, 0.26, 0.22];
+          trusses.push({
+            position: diagPos,
+            scale: diagScale,
+            rotationX: axis === "z" ? sign * diagPitch : 0,
+            rotationZ: axis === "x" ? -sign * diagPitch : 0,
+          });
+        }
+      }
+
+      if (showDetailedTrusses) {
+        // Twin longitudinal overhead steel tension ring beams beneath the canopy
+        for (const ringOffset of [11.9, 16.6] as const) {
+          const ringDist = baseDist + ringOffset;
+          trusses.push({
+            position:
+              axis === "z"
+                ? [0, roofY - 0.58, sign * ringDist]
+                : [sign * ringDist, roofY - 0.58, 0],
+            scale:
+              axis === "z"
+                ? [spanLength + 2.0, 0.28, 0.24]
+                : [0.24, 0.28, spanLength + 2.0],
+          });
+        }
       }
 
       const roofPos: [number, number, number] =
@@ -628,7 +909,6 @@ export function StadiumShell({
           : [roofSpanDepth, 0.28, spanLength + 4];
       roofPanels.push({ position: roofPos, scale: roofScale });
 
-      // Inner roof canopy lip LED accent rail (flush along roofMidDist - roofSpanDepth/2 = baseDist + 9.2)
       const canopyLipDist = baseDist + 9.24;
       const canopyRailPos: [number, number, number] =
         axis === "z"
@@ -646,7 +926,16 @@ export function StadiumShell({
     buildStand("x", -1, 76);
     buildStand("x", 1, 76);
 
-    // 4 architectural corner piers linking the stands cleanly without overlapping roofs
+    // Twin overhead Jumbotron structural hanger struts attaching to West & East canopy lips
+    for (const endSign of [-1, 1] as const) {
+      const hx = endSign * 70.1;
+      trusses.push(
+        { position: [hx, 17.55, -5.8], scale: [0.32, 1.4, 0.32] },
+        { position: [hx, 17.55, 5.8], scale: [0.32, 1.4, 0.32] }
+      );
+    }
+
+    // 4 architectural corner piers linking the stands cleanly
     const cornerSigns: Array<[-1 | 1, -1 | 1]> = [
       [-1, -1],
       [1, -1],
@@ -662,7 +951,6 @@ export function StadiumShell({
         scale: [9.5, 7.2, 9.5],
       });
 
-      // Architectural corner pier vertical uplight strips on pitch-facing walls above riser
       cornerUplights.push(
         {
           position: [cx - sx * 1.24, 12.6, cz],
@@ -677,34 +965,39 @@ export function StadiumShell({
 
     // Perimeter LED board housings
     const ledFrames: InstanceSpec[] = [
-      // North side split around dugout bay (x in [-21, 21])
       { position: [-38.5, 0.49, -37.6], scale: [33.0, 0.94, 0.26] },
       { position: [38.5, 0.49, -37.6], scale: [33.0, 0.94, 0.26] },
-      // South side continuous
       { position: [0, 0.49, 37.6], scale: [110.0, 0.94, 0.26] },
-      // West and East goal-end boards
       { position: [-56.8, 0.49, 0], scale: [0.26, 0.94, 71.0] },
       { position: [56.8, 0.49, 0], scale: [0.26, 0.94, 71.0] },
     ];
 
-    // Two technical area dugouts on North sideline (z = -39.2m)
+    // Touchline technical area dugouts (North sideline center gap: clear of -34.0 touchline & ±38.5 LEDs)
     const dugoutFrames: InstanceSpec[] = [];
+    const dugoutTrim: InstanceSpec[] = [];
     const dugoutSeats: InstanceSpec[] = [];
-    for (const dx of [-11.5, 11.5]) {
-      // Back wall, canopy roof, two side posts
+    for (const dx of [-11.5, 11.5] as const) {
+      const isHome = dx < 0;
+      // Sleek base step podium + dark anodized arched side ribs + rear glass sill
       dugoutFrames.push(
-        { position: [dx, 1.05, -40.1], scale: [9.2, 2.1, 0.14] },
-        { position: [dx, 2.12, -39.1], scale: [9.2, 0.1, 2.1] },
-        { position: [dx - 4.55, 1.05, -39.1], scale: [0.12, 2.1, 2.0] },
-        { position: [dx + 4.55, 1.05, -39.1], scale: [0.12, 2.1, 2.0] }
+        { position: [dx, 0.07, -39.2], scale: [9.6, 0.14, 2.35] },
+        { position: [dx, 0.19, -40.25], scale: [9.5, 0.22, 0.16] },
+        { position: [dx - 4.65, 1.02, -39.35], scale: [0.1, 1.85, 2.05] },
+        { position: [dx + 4.65, 1.02, -39.35], scale: [0.1, 1.85, 2.05] }
       );
+      // Illuminated top front visor LED edge trim (electric blue Home / silver-white Away)
+      dugoutTrim.push({
+        position: [dx, 1.46, -38.15],
+        scale: [9.35, 0.055, 0.06],
+        color: isHome ? "#00A3FF" : "#E4E4E7",
+      });
       for (let s = 0; s < 8; s++) {
         const sx = dx - 3.5 + s * 1.0;
         dugoutSeats.push({
-          position: [sx, 0.48, -39.4],
+          position: [sx, 0.48, -39.45],
           scale: [1.0, 1.0, 1.0],
           rotationY: 0,
-          color: dx < 0 ? "#0069a8" : "#27272a",
+          color: isHome ? "#0069a8" : "#3f3f46",
         });
       }
     }
@@ -721,9 +1014,10 @@ export function StadiumShell({
       cornerUplights,
       ledFrames,
       dugoutFrames,
+      dugoutTrim,
       dugoutSeats,
     };
-  }, []);
+  }, [showDetailedTrusses]);
 
   useEffect(() => {
     if (!shellAssets) return;
@@ -735,6 +1029,7 @@ export function StadiumShell({
     applyInstances(fasciaRef.current, layout.fascia);
     applyInstances(ledFrameRef.current, layout.ledFrames);
     applyInstances(dugoutFrameRef.current, layout.dugoutFrames);
+    applyInstances(dugoutTrimRef.current, layout.dugoutTrim);
     applyInstances(dugoutSeatsRef.current, layout.dugoutSeats);
 
     if (showArchRails && archMaterials) {
@@ -767,10 +1062,66 @@ export function StadiumShell({
         args={[shellAssets.seatGeo, undefined, layout.seats.length]}
         receiveShadow
       >
-        <meshStandardMaterial roughness={0.62} metalness={0.14} />
+        <meshStandardMaterial roughness={0.58} metalness={0.16} />
       </instancedMesh>
 
-      {/* Mid-tier architectural dark-blue fascia band */}
+      {/* Continuous illuminated VIP Hospitality Skybox glass ribbons (warm amber contrast) */}
+      <group name="vip-hospitality-skyboxes">
+        {/* North stand (-Z) */}
+        <mesh position={[0, 6.4, -51.62]}>
+          <planeGeometry args={[113.4, 1.2]} />
+          <meshStandardMaterial
+            map={shellAssets.vipSideTex}
+            emissiveMap={shellAssets.vipSideTex}
+            emissive="#F5A642"
+            emissiveIntensity={0.85}
+            roughness={0.2}
+            metalness={0.35}
+            envMapIntensity={1.1}
+          />
+        </mesh>
+        {/* South stand (+Z) */}
+        <mesh position={[0, 6.4, 51.62]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[113.4, 1.2]} />
+          <meshStandardMaterial
+            map={shellAssets.vipSideTex}
+            emissiveMap={shellAssets.vipSideTex}
+            emissive="#F5A642"
+            emissiveIntensity={0.85}
+            roughness={0.2}
+            metalness={0.35}
+            envMapIntensity={1.1}
+          />
+        </mesh>
+        {/* West stand (-X) */}
+        <mesh position={[-70.62, 6.4, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <planeGeometry args={[75.4, 1.2]} />
+          <meshStandardMaterial
+            map={shellAssets.vipEndTex}
+            emissiveMap={shellAssets.vipEndTex}
+            emissive="#F5A642"
+            emissiveIntensity={0.85}
+            roughness={0.2}
+            metalness={0.35}
+            envMapIntensity={1.1}
+          />
+        </mesh>
+        {/* East stand (+X) */}
+        <mesh position={[70.62, 6.4, 0]} rotation={[0, -Math.PI / 2, 0]}>
+          <planeGeometry args={[75.4, 1.2]} />
+          <meshStandardMaterial
+            map={shellAssets.vipEndTex}
+            emissiveMap={shellAssets.vipEndTex}
+            emissive="#F5A642"
+            emissiveIntensity={0.85}
+            roughness={0.2}
+            metalness={0.35}
+            envMapIntensity={1.1}
+          />
+        </mesh>
+      </group>
+
+      {/* Mid-tier architectural dark-blue fascia cornice band */}
       <instancedMesh
         ref={fasciaRef}
         args={[shellAssets.boxGeo, undefined, layout.fascia.length]}
@@ -778,9 +1129,9 @@ export function StadiumShell({
         <meshStandardMaterial
           color="#0a2038"
           emissive="#00A3FF"
-          emissiveIntensity={0.22}
-          roughness={0.4}
-          metalness={0.5}
+          emissiveIntensity={0.2}
+          roughness={0.38}
+          metalness={0.55}
         />
       </instancedMesh>
 
@@ -829,15 +1180,25 @@ export function StadiumShell({
         ref={columnsRef}
         args={[shellAssets.columnGeo, undefined, layout.columns.length]}
       >
-        <meshStandardMaterial color="#181c24" roughness={0.65} metalness={0.45} />
+        <meshStandardMaterial
+          color="#212834"
+          roughness={0.52}
+          metalness={0.62}
+          envMapIntensity={1.0}
+        />
       </instancedMesh>
 
-      {/* Cantilevered roof canopy trusses */}
+      {/* Cantilevered brushed-steel roof trusses, tension chords & ring purlins */}
       <instancedMesh
         ref={trussesRef}
         args={[shellAssets.boxGeo, undefined, layout.trusses.length]}
       >
-        <meshStandardMaterial color="#1f2530" roughness={0.5} metalness={0.6} />
+        <meshStandardMaterial
+          color="#465366"
+          roughness={0.34}
+          metalness={0.76}
+          envMapIntensity={1.25}
+        />
       </instancedMesh>
 
       {/* Roof canopy deck */}
@@ -845,15 +1206,51 @@ export function StadiumShell({
         ref={roofPanelsRef}
         args={[shellAssets.boxGeo, undefined, layout.roofPanels.length]}
       >
-        <meshStandardMaterial color="#0b0d12" roughness={0.85} metalness={0.25} />
+        <meshStandardMaterial color="#0b0e14" roughness={0.82} metalness={0.3} />
       </instancedMesh>
+
+      {/* Twin overhead dark-bezel Stadium Jumbotrons (West & East canopy inner lips) */}
+      <group name="stadium-twin-jumbotrons">
+        {([-1, 1] as const).map((endSign) => (
+          <group
+            key={`jumbotron-${endSign}`}
+            position={[endSign * 69.8, 15.35, 0]}
+            rotation={[0, endSign === -1 ? Math.PI / 2 : -Math.PI / 2, 0]}
+          >
+            <group rotation={[0.09, 0, 0]}>
+              {/* Dark brushed anodized bezel cabinet */}
+              <mesh>
+                <boxGeometry args={[18.8, 4.9, 0.72]} />
+                <meshStandardMaterial
+                  color="#0a0e15"
+                  roughness={0.34}
+                  metalness={0.72}
+                  envMapIntensity={1.15}
+                />
+              </mesh>
+              {/* Cached live score & clock minute LED screen face */}
+              <mesh position={[0, 0, 0.37]}>
+                <planeGeometry args={[17.8, 4.15]} />
+                <meshStandardMaterial
+                  map={shellAssets.jumboTex}
+                  emissiveMap={shellAssets.jumboTex}
+                  emissive="#ffffff"
+                  emissiveIntensity={ledBannerSpec.goalPulse ? 0.92 : 0.76}
+                  roughness={0.28}
+                  metalness={0.1}
+                />
+              </mesh>
+            </group>
+          </group>
+        ))}
+      </group>
 
       {/* Perimeter LED board housings */}
       <instancedMesh
         ref={ledFrameRef}
         args={[shellAssets.boxGeo, undefined, layout.ledFrames.length]}
       >
-        <meshStandardMaterial color="#090b10" roughness={0.7} metalness={0.35} />
+        <meshStandardMaterial color="#090b10" roughness={0.68} metalness={0.38} />
       </instancedMesh>
 
       {/* Dynamic pitchside LED display faces driven by match score & goal state */}
@@ -908,20 +1305,45 @@ export function StadiumShell({
         />
       </mesh>
 
-      {/* Technical area dugouts */}
-      <instancedMesh
-        ref={dugoutFrameRef}
-        args={[shellAssets.boxGeo, undefined, layout.dugoutFrames.length]}
-        castShadow
-      >
-        <meshStandardMaterial color="#181c23" roughness={0.4} metalness={0.55} />
-      </instancedMesh>
-      <instancedMesh
-        ref={dugoutSeatsRef}
-        args={[shellAssets.seatGeo, undefined, layout.dugoutSeats.length]}
-      >
-        <meshStandardMaterial roughness={0.55} metalness={0.18} />
-      </instancedMesh>
+      {/* Curved dark-tinted glass touchline team dugouts with illuminated edge trim */}
+      <group name="touchline-team-dugouts">
+        <instancedMesh
+          ref={dugoutFrameRef}
+          args={[shellAssets.boxGeo, undefined, layout.dugoutFrames.length]}
+          castShadow
+        >
+          <meshStandardMaterial
+            color="#181d26"
+            roughness={0.36}
+            metalness={0.68}
+            envMapIntensity={1.1}
+          />
+        </instancedMesh>
+
+        {([-11.5, 11.5] as const).map((dx) => (
+          <mesh
+            key={`dugout-glass-${dx}`}
+            position={[dx, 0.42, -39.2]}
+            rotation={[0, 0, Math.PI / 2]}
+            geometry={shellAssets.dugoutCanopyGeo}
+            material={shellAssets.dugoutGlassMat}
+          />
+        ))}
+
+        <instancedMesh
+          ref={dugoutTrimRef}
+          args={[shellAssets.boxGeo, undefined, layout.dugoutTrim.length]}
+        >
+          <meshBasicMaterial />
+        </instancedMesh>
+
+        <instancedMesh
+          ref={dugoutSeatsRef}
+          args={[shellAssets.seatGeo, undefined, layout.dugoutSeats.length]}
+        >
+          <meshStandardMaterial roughness={0.55} metalness={0.18} />
+        </instancedMesh>
+      </group>
     </group>
   );
 }

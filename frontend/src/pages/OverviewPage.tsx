@@ -157,6 +157,13 @@ const BUILD_LEDGER_PHASES = [
       "GPU goal net ripples, possession halo & kick shockwaves, fluttering corner flags, elastic defensive block lines, sculpted numbered players with articulated knees/GK gear/contact shadows, and velocity-synced kinematics.",
     state: "COMPLETED",
   },
+  {
+    code: "v2.0",
+    scope: "Broadcast Realism Overhaul & Mixamo Skeletal Athletes (v2.0.0)",
+    detail:
+      "ACES Filmic HDR IBL (PMREMGenerator), night sky dome, wet PBR mowed turf with normal/roughness maps and wear, warm amber VIP skyboxes, steel roof trusses, twin jumbotrons, curved glass dugouts, 36° telephoto camera inertia, and 22 Mixamo FBX AnimationMixer athletes.",
+    state: "COMPLETED",
+  },
 ];
 
 export function OverviewPage() {

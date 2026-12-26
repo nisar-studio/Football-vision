@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { GraphicsQuality } from "../../store/usePlaybackStore";
 
@@ -17,6 +18,52 @@ const TOWER_CORNERS: TowerPose[] = [
 const BEAM_LENGTH = 58.0;
 const BEAM_TOP_RADIUS = 3.5;
 const BEAM_BOTTOM_RADIUS = 18.0;
+const SKY_DOME_RADIUS = 320.0;
+
+const NIGHT_SKY_VERTEX = /* glsl */ `
+varying vec3 vWorldDir;
+
+void main() {
+  vWorldDir = normalize(position);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const NIGHT_SKY_FRAGMENT = /* glsl */ `
+precision highp float;
+
+varying vec3 vWorldDir;
+
+void main() {
+  float elev = clamp(vWorldDir.y, 0.0, 1.0);
+  float horizonGlow = 1.0 - smoothstep(0.0, 0.36, elev);
+
+  vec3 zenith = vec3(0.0078, 0.0157, 0.0392);   // #02040A
+  vec3 midSky = vec3(0.0235, 0.0471, 0.0980);   // #060C19
+  vec3 horizon = vec3(0.0471, 0.0941, 0.1804);  // #0C182E
+
+  vec3 baseSky = mix(midSky, zenith, pow(elev, 0.58));
+  baseSky = mix(baseSky, horizon, pow(horizonGlow, 1.45));
+
+  // Subtle 4-corner stadium tower sky pollution bloom along horizon azimuths
+  vec2 horiz = normalize(vWorldDir.xz + vec2(1e-5));
+  float cornerAxis =
+    pow(max(0.0, abs(dot(horiz, normalize(vec2(68.0, 49.0))))), 7.0) +
+    pow(max(0.0, abs(dot(horiz, normalize(vec2(-68.0, 49.0))))), 7.0);
+  vec3 bloomColor = vec3(0.086, 0.165, 0.295);
+  baseSky += bloomColor * cornerAxis * pow(horizonGlow, 1.8) * 0.42;
+
+  // Below horizon clamp cleanly to deep midnight floor
+  float aboveHorizon = smoothstep(-0.04, 0.03, vWorldDir.y);
+  vec3 col = mix(zenith, baseSky, aboveHorizon);
+
+  // Subtle 8-bit dither to prevent gradient banding across dark night sky
+  float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  col += dither;
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
 
 const VOLUMETRIC_BEAM_VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -106,7 +153,6 @@ function createFloodlightMatrixTexture(): THREE.CanvasTexture {
     const w = canvas.width;
     const h = canvas.height;
 
-    // Dark anodized housing backing + metallic outer bezel
     ctx.fillStyle = "#080b10";
     ctx.fillRect(0, 0, w, h);
 
@@ -114,7 +160,6 @@ function createFloodlightMatrixTexture(): THREE.CanvasTexture {
     ctx.lineWidth = 8;
     ctx.strokeRect(4, 4, w - 8, h - 8);
 
-    // 8 columns x 4 rows = 32 individual architectural stadium LED lenses
     const cols = 8;
     const rows = 4;
     const padX = 18;
@@ -129,16 +174,21 @@ function createFloodlightMatrixTexture(): THREE.CanvasTexture {
         const rx = cellW * 0.42;
         const ry = cellH * 0.42;
 
-        // Recessed reflector cell housing
         ctx.fillStyle = "#0d131d";
         ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
         ctx.strokeStyle = "#243247";
         ctx.lineWidth = 2;
         ctx.strokeRect(cx - rx, cy - ry, rx * 2, ry * 2);
 
-        // Cool-white parabolic lens glow
         const radius = Math.min(rx, ry) * 0.86;
-        const grad = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius);
+        const grad = ctx.createRadialGradient(
+          cx,
+          cy,
+          radius * 0.1,
+          cx,
+          cy,
+          radius
+        );
         grad.addColorStop(0.0, "#ffffff");
         grad.addColorStop(0.45, "#f0f9ff");
         grad.addColorStop(0.78, "rgba(125, 211, 252, 0.55)");
@@ -149,7 +199,6 @@ function createFloodlightMatrixTexture(): THREE.CanvasTexture {
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fill();
 
-        // Sharp LED emitter diode core
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(cx, cy, radius * 0.42, 0, Math.PI * 2);
@@ -157,7 +206,6 @@ function createFloodlightMatrixTexture(): THREE.CanvasTexture {
       }
     }
 
-    // Horizontal steel visor louver lines between rows
     ctx.fillStyle = "rgba(7, 10, 16, 0.85)";
     for (let r = 1; r < rows; r += 1) {
       const ly = padY + r * cellH - 2;
@@ -218,6 +266,11 @@ interface HaloAssets {
   scale: [number, number, number];
 }
 
+interface SkyDomeAssets {
+  geometry: THREE.SphereGeometry;
+  material: THREE.ShaderMaterial;
+}
+
 export interface StadiumLightingProps {
   graphicsQuality?: GraphicsQuality;
 }
@@ -225,6 +278,7 @@ export interface StadiumLightingProps {
 export function StadiumLighting({
   graphicsQuality = GraphicsQuality.HIGH,
 }: StadiumLightingProps) {
+  const { gl, scene } = useThree();
   const shadowsEnabled = graphicsQuality !== GraphicsQuality.LOW;
   const beamsEnabled = graphicsQuality === GraphicsQuality.HIGH;
   const halosEnabled = graphicsQuality !== GraphicsQuality.LOW;
@@ -242,6 +296,102 @@ export function StadiumLighting({
     null
   );
   const [haloAssets, setHaloAssets] = useState<HaloAssets | null>(null);
+  const [skyDomeAssets, setSkyDomeAssets] = useState<SkyDomeAssets | null>(null);
+
+  // Baked procedural HDR environment map (PMREMGenerator) for PBR turf, steel, kits & ball reflections
+  useEffect(() => {
+    const pmremGenerator = new THREE.PMREMGenerator(gl);
+    const envScene = new THREE.Scene();
+
+    const envSkyGeo = new THREE.SphereGeometry(85, 24, 16);
+    const envSkyMat = new THREE.MeshBasicMaterial({
+      color: "#050A15",
+      side: THREE.BackSide,
+    });
+    const envSkyMesh = new THREE.Mesh(envSkyGeo, envSkyMat);
+    envScene.add(envSkyMesh);
+
+    const envTurfGeo = new THREE.CircleGeometry(66, 24);
+    const envTurfMat = new THREE.MeshBasicMaterial({
+      color: "#0E2716",
+      side: THREE.DoubleSide,
+    });
+    const envTurfMesh = new THREE.Mesh(envTurfGeo, envTurfMat);
+    envTurfMesh.rotation.x = -Math.PI / 2;
+    envTurfMesh.position.y = -12;
+    envScene.add(envTurfMesh);
+
+    // Warm amber concourse/VIP ring bounce to contrast against cool floodlights
+    const warmRingGeo = new THREE.CylinderGeometry(62, 62, 4.2, 40, 1, true);
+    const warmRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.45, 0.85, 0.3),
+      side: THREE.BackSide,
+    });
+    const warmRingMesh = new THREE.Mesh(warmRingGeo, warmRingMat);
+    warmRingMesh.position.y = 6.5;
+    envScene.add(warmRingMesh);
+
+    // 4 high-intensity HDR floodlight emitter panels at real stadium tower angles
+    const floodGeo = new THREE.PlaneGeometry(16, 9);
+    const floodMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(5.2, 5.6, 6.2),
+      side: THREE.DoubleSide,
+    });
+    for (let i = 0; i < TOWER_CORNERS.length; i += 1) {
+      const tower = TOWER_CORNERS[i];
+      const panel = new THREE.Mesh(floodGeo, floodMat);
+      panel.position.set(
+        tower.position[0] * 0.82,
+        28,
+        tower.position[2] * 0.82
+      );
+      panel.lookAt(0, 0, 0);
+      envScene.add(panel);
+    }
+
+    const envRenderTarget = pmremGenerator.fromScene(envScene, 0.03);
+
+    // Dispose temporary virtual scene GPU resources immediately after PMREM bake
+    envSkyGeo.dispose();
+    envSkyMat.dispose();
+    envTurfGeo.dispose();
+    envTurfMat.dispose();
+    warmRingGeo.dispose();
+    warmRingMat.dispose();
+    floodGeo.dispose();
+    floodMat.dispose();
+
+    const prevEnv = scene.environment;
+    const prevEnvIntensity = scene.environmentIntensity;
+    scene.environment = envRenderTarget.texture;
+    scene.environmentIntensity = 0.88;
+
+    return () => {
+      scene.environment = prevEnv;
+      scene.environmentIntensity = prevEnvIntensity;
+      envRenderTarget.dispose();
+      pmremGenerator.dispose();
+    };
+  }, [gl, scene]);
+
+  // Atmospheric night sky dome (midnight zenith -> horizon light-pollution glow)
+  useEffect(() => {
+    const geometry = new THREE.SphereGeometry(SKY_DOME_RADIUS, 32, 20);
+    const material = new THREE.ShaderMaterial({
+      vertexShader: NIGHT_SKY_VERTEX,
+      fragmentShader: NIGHT_SKY_FRAGMENT,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    });
+    setSkyDomeAssets({ geometry, material });
+
+    return () => {
+      geometry.dispose();
+      material.dispose();
+      setSkyDomeAssets(null);
+    };
+  }, []);
 
   // StrictMode-safe creation & disposal of tower geometries and LED matrix CanvasTexture
   useEffect(() => {
@@ -277,21 +427,18 @@ export function StadiumLighting({
     const frontOffset = new THREE.Vector3();
 
     TOWER_CORNERS.forEach((tower, idx) => {
-      // Vertical floodlight pylon mast
       dummy.position.set(tower.position[0], 15, tower.position[2]);
       dummy.rotation.set(0, tower.yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       mastsRef.current!.setMatrixAt(idx, dummy.matrix);
 
-      // Tilted dark steel housing aimed toward pitch
       dummy.position.set(tower.position[0], 30.2, tower.position[2]);
       dummy.rotation.set(0, tower.yaw, 0);
       dummy.rotateX(0.42);
       dummy.updateMatrix();
       banksRef.current!.setMatrixAt(idx, dummy.matrix);
 
-      // Flush front LED bulb matrix plate
       frontOffset.set(0, 0, 0.24).applyQuaternion(dummy.quaternion);
       dummy.position.add(frontOffset);
       dummy.updateMatrix();
@@ -363,7 +510,9 @@ export function StadiumLighting({
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const scale: [number, number, number] = isHigh ? [19, 19, 1] : [14.5, 14.5, 1];
+    const scale: [number, number, number] = isHigh
+      ? [19, 19, 1]
+      : [14.5, 14.5, 1];
 
     setHaloAssets({ texture, material, scale });
 
@@ -375,39 +524,66 @@ export function StadiumLighting({
   }, [halosEnabled, graphicsQuality]);
 
   const matrixEmissiveIntensity =
-    graphicsQuality === GraphicsQuality.LOW ? 1.25 : 1.7;
+    graphicsQuality === GraphicsQuality.LOW ? 1.25 : 1.85;
 
   return (
     <group name="stadium-lighting-rig">
-      {/* Night sky backdrop and subtle exponential night fog */}
-      <color attach="background" args={["#050505"]} />
-      <fogExp2 attach="fog" args={["#050505", 0.0042]} />
+      {/* Night sky backdrop and matching atmospheric fog */}
+      <color attach="background" args={["#060B16"]} />
+      <fogExp2 attach="fog" args={["#060B16", 0.0024]} />
 
-      {/* Tuned pitch-first light balance: turf & players pop cleanly vs dark crowd bowls */}
-      <ambientLight intensity={0.3} color="#94a3b8" />
-      <hemisphereLight args={["#bae6fd", "#060e0a", 0.34]} />
+      {/* Atmospheric night sky dome with horizon stadium glow */}
+      {skyDomeAssets ? (
+        <mesh
+          name="night-sky-dome"
+          geometry={skyDomeAssets.geometry}
+          material={skyDomeAssets.material}
+          frustumCulled={false}
+          renderOrder={-10}
+        />
+      ) : null}
+
+      {/* Four-corner broadcast cross-lighting balance + sky/turf bounce */}
+      <ambientLight intensity={0.22} color="#9BB6E8" />
+      <hemisphereLight args={["#8CB4FF", "#122B18", 0.45]} />
 
       <directionalLight
         key={graphicsQuality}
-        position={[42, 56, 38]}
-        intensity={2.05}
-        color="#ffffff"
+        position={[46, 56, 40]}
+        intensity={2.15}
+        color="#F4F8FF"
         castShadow={shadowsEnabled}
         shadow-mapSize={shadowMapResolution}
-        shadow-bias={-0.0004}
+        shadow-bias={-0.00035}
+        shadow-normalBias={0.03}
         shadow-camera-near={15}
-        shadow-camera-far={155}
-        shadow-camera-left={-58}
-        shadow-camera-right={58}
-        shadow-camera-top={40}
-        shadow-camera-bottom={-40}
+        shadow-camera-far={165}
+        shadow-camera-left={-60}
+        shadow-camera-right={60}
+        shadow-camera-top={42}
+        shadow-camera-bottom={-42}
       />
 
       <directionalLight
-        position={[-44, 48, -38]}
-        intensity={0.78}
-        color="#dbeafe"
+        position={[-46, 48, -40]}
+        intensity={0.95}
+        color="#C6DEFF"
       />
+
+      {shadowsEnabled ? (
+        <>
+          <directionalLight
+            position={[-48, 40, 40]}
+            intensity={0.38}
+            color="#D6E6FF"
+          />
+          <directionalLight
+            position={[48, 40, -40]}
+            intensity={0.38}
+            color="#D6E6FF"
+          />
+        </>
+      ) : null}
 
       {/* 4 corner floodlight towers + multi-lamp LED matrix panels */}
       {towerAssets ? (
@@ -418,8 +594,8 @@ export function StadiumLighting({
           >
             <meshStandardMaterial
               color="#1e242d"
-              roughness={0.55}
-              metalness={0.65}
+              roughness={0.5}
+              metalness={0.68}
             />
           </instancedMesh>
 
@@ -429,8 +605,8 @@ export function StadiumLighting({
           >
             <meshStandardMaterial
               color="#0d1117"
-              roughness={0.48}
-              metalness={0.65}
+              roughness={0.44}
+              metalness={0.68}
             />
           </instancedMesh>
 

@@ -11,6 +11,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SHARED_INTERPOLATED_FRAME } from "../../store/frameBuffer";
 import {
+  GraphicsQuality,
   playbackClockRef,
   usePlaybackStore,
 } from "../../store/usePlaybackStore";
@@ -25,6 +26,7 @@ import {
   PlayerAnimationController,
   type PlayerJointRig,
   tryLoadGlbRig,
+  tryLoadMixamoFbxBundle,
 } from "./animationFSM";
 import {
   type FormationPlayerSpec,
@@ -33,6 +35,7 @@ import {
 import {
   createSharedPlayerAssets,
   PlayerModel,
+  resolveKitType,
   type SharedPlayerAssets,
 } from "./PlayerModel";
 
@@ -49,6 +52,7 @@ export interface PlayersLayerHandle {
 
 export interface PlayersLayerProps {
   showJerseyBadges?: boolean;
+  graphicsQuality?: GraphicsQuality;
 }
 
 const TELEPORT_SNAP_SQ = 64.0;
@@ -75,12 +79,18 @@ function mapContractStateToFsm(
 }
 
 export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
-  function PlayersLayer({ showJerseyBadges = true }, ref) {
+  function PlayersLayer(
+    { showJerseyBadges = true, graphicsQuality = GraphicsQuality.HIGH },
+    ref
+  ) {
     const playerGroupsRef = useRef<Map<string, THREE.Group>>(new Map());
     const haloMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
     const glbSlotsRef = useRef<
       Map<string, { bodyPivot: THREE.Group; glbMount: THREE.Group }>
     >(new Map());
+    const shadowsEnabledRef = useRef(graphicsQuality !== GraphicsQuality.LOW);
+    shadowsEnabledRef.current = graphicsQuality !== GraphicsQuality.LOW;
+
     const lastSeekVersionRef = useRef(-1);
     const prevClockRef = useRef(0);
     const prevBallRef = useRef({
@@ -205,17 +215,45 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     const selectPlayer = useUIStore((state) => state.selectPlayer);
     const setHoveredPlayerId = useUIStore((state) => state.setHoveredPlayerId);
 
+    const attachClonedModelToSlot = useCallback(
+      (playerId: string, cloned: THREE.Object3D) => {
+        const slot = glbSlotsRef.current.get(playerId);
+        if (!slot) return;
+        slot.glbMount.clear();
+        slot.glbMount.add(cloned);
+        slot.glbMount.visible = true;
+        slot.bodyPivot.visible = false;
+      },
+      []
+    );
+
+    // Sync SkinnedMesh shadow casting immediately when quality switches between HIGH/MEDIUM and LOW
+    useEffect(() => {
+      animController.setFbxCastShadow(graphicsQuality !== GraphicsQuality.LOW);
+    }, [graphicsQuality, animController]);
+
+    // StrictMode-safe Mixamo FBX loading (with optional GLB & procedural fallbacks)
     useEffect(() => {
       let cancelled = false;
-      void tryLoadGlbRig("/models/player_rig.glb").then((template) => {
-        if (cancelled || !template) return;
-        animController.attachGlbTemplate(template, (playerId, cloned) => {
-          const slot = glbSlotsRef.current.get(playerId);
-          if (!slot) return;
-          slot.glbMount.clear();
-          slot.glbMount.add(cloned);
-          slot.glbMount.visible = true;
-          slot.bodyPivot.visible = false;
+
+      void tryLoadMixamoFbxBundle().then((bundle) => {
+        if (bundle) {
+          if (cancelled) {
+            bundle.dispose();
+            return;
+          }
+          animController.attachMixamoFbxTemplate(
+            bundle,
+            shadowsEnabledRef.current,
+            attachClonedModelToSlot
+          );
+          return;
+        }
+
+        if (cancelled) return;
+        void tryLoadGlbRig("/models/player_rig.glb").then((template) => {
+          if (cancelled || !template) return;
+          animController.attachGlbTemplate(template, attachClonedModelToSlot);
         });
       });
 
@@ -224,7 +262,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
         document.body.style.cursor = "auto";
         animController.dispose();
       };
-    }, [animController]);
+    }, [animController, attachClonedModelToSlot]);
 
     useEffect(() => {
       const created = createSharedPlayerAssets();
@@ -280,7 +318,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
       animController,
     ]);
 
-    // Centralized 60Hz interpolation application, athletic kinematics & selection halo
+    // Centralized 60Hz interpolation application, Mixamo AnimationMixer cross-fading & selection halo
     useFrame((state, rawDelta) => {
       const elapsed = state.clock.elapsedTime;
       const clampedRawDt = Math.min(rawDelta, 0.1);
@@ -356,7 +394,6 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           );
         });
 
-        // Trigger verified PASS / SHOT / GOAL / FOUL / TACKLE / SAVE event poses
         for (let i = 0; i < actionTriggers.length; i += 1) {
           const ev = actionTriggers[i];
           const crossedDuringPlay =
@@ -398,7 +435,6 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           }
         }
 
-        // Fallback ball velocity impulse detection within 1.6m of kicker
         const prevBall = prevBallRef.current;
         if (prevBall.valid && isPlaying && !snapPose) {
           const posJump = Math.hypot(bx - prevBall.x, bz - prevBall.z);
@@ -446,7 +482,6 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
         prevBall.vy = frame.ball.vy;
         prevBall.vz = frame.ball.vz;
 
-        // GK reactive crouch/dive tracking when a fast shot enters either penalty area
         if (
           isPlaying &&
           Math.abs(bx) > 35 &&
@@ -538,8 +573,10 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
         animController.registerProceduralPlayer(
           player.id,
           player.positionCode === "GK",
+          resolveKitType(player),
           phaseOffset,
-          rig
+          rig,
+          glbMount
         );
       },
       [animController]
