@@ -233,7 +233,7 @@ function createPitchRoughnessMap(maxAniso: number): THREE.CanvasTexture {
     let seed = 424242;
 
     // Tile contains one light/dark mowing pair: repeat(10, 10) maps exact 20 stripes across 105m
-    // Dark mown band (~0.58 roughness) vs light mown band (~0.76 roughness)
+    // Dark mown band (~0.62 roughness) vs light mown band (~0.78 roughness)
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -251,7 +251,7 @@ function createPitchRoughnessMap(maxAniso: number): THREE.CanvasTexture {
           stripeMix = 0.5;
         }
 
-        const baseRough = 0.58 + stripeMix * (0.76 - 0.58);
+        const baseRough = 0.62 + stripeMix * (0.78 - 0.62);
         const rVal = Math.max(
           0,
           Math.min(255, Math.round((baseRough + grain + bladeStreak) * 255))
@@ -382,12 +382,12 @@ export function Pitch({ graphicsQuality = GraphicsQuality.HIGH }: PitchProps) {
       roughnessMap: turfRoughnessMap,
       roughness: 1.0,
       metalness: 0.0,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.4,
-      sheen: 0.28,
-      sheenRoughness: 0.78,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.48,
+      sheen: 0.22,
+      sheenRoughness: 0.82,
       sheenColor: new THREE.Color("#2e7d47"),
-      envMapIntensity: 0.85,
+      envMapIntensity: 0.68,
     });
     attachPitchWearRoughness(turfHighMaterial);
 

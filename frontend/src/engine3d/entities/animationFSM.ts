@@ -3,6 +3,13 @@ import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { AnimationState } from "../../types/matchContract";
+import {
+  attachHumanFootballerToMixamoClone,
+  captureMixamoBindSpec,
+  createMixamoHumanKitAssets,
+  type MixamoBindSpec,
+  type MixamoHumanKitAssets,
+} from "./mixamoHumanKit";
 
 export const FSMAnimationState = {
   ...AnimationState,
@@ -60,10 +67,13 @@ export interface MixamoKitMaterials {
 }
 
 export interface MixamoFbxTemplate {
+  rigKind: "caseA" | "caseB";
   baseScene: THREE.Group;
   clips: Partial<Record<MixamoClipName, THREE.AnimationClip>>;
   normalizedScale: number;
   groundOffsetY: number;
+  bindSpec: MixamoBindSpec | null;
+  humanKitAssets: MixamoHumanKitAssets | null;
   kitMaterials: Record<MixamoRoleKit, MixamoKitMaterials>;
   dispose: () => void;
 }
@@ -847,7 +857,9 @@ async function fetchAndParseFbx(
   }
 }
 
-export async function tryLoadMixamoFbxBundle(): Promise<MixamoFbxTemplate | null> {
+export async function tryLoadMixamoFbxBundle(
+  maxAniso = 8
+): Promise<MixamoFbxTemplate | null> {
   if (typeof window === "undefined") {
     return null;
   }
@@ -876,12 +888,17 @@ export async function tryLoadMixamoFbxBundle(): Promise<MixamoFbxTemplate | null
   }
 
   let hasSkinnedMesh = false;
+  let isRobotRig = false;
   const targetBoneMap = new Map<string, string>();
   let hipsBone: THREE.Object3D | null = null;
 
   idleFbx.traverse((obj) => {
-    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+    const skinned = obj as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) {
       hasSkinnedMesh = true;
+      if (/(beta|alpha)_(surface|joints)/i.test(skinned.name)) {
+        isRobotRig = true;
+      }
     }
     if (obj.name) {
       const key = canonicalBoneKey(obj.name);
@@ -928,8 +945,34 @@ export async function tryLoadMixamoFbxBundle(): Promise<MixamoFbxTemplate | null
     if (g) disposeObjectTreeResources(g);
   });
 
-  // Dispose original Mixamo embedded materials/textures; retain shared BufferGeometries
-  disposeObjectMaterialsOnly(idleFbx);
+  // Case A (Y-Bot / X-Bot robot): strip original materials & build bone-mounted human footballer kit
+  // Case B (human FBX): keep skin/face/hair/boot textures intact (correct SRGBColorSpace)
+  const rigKind: "caseA" | "caseB" = isRobotRig ? "caseA" : "caseB";
+  if (rigKind === "caseA") {
+    disposeObjectMaterialsOnly(idleFbx);
+  } else {
+    idleFbx.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.material) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        const std = mat as THREE.MeshStandardMaterial;
+        if (std.map) {
+          std.map.colorSpace = THREE.SRGBColorSpace;
+          std.map.anisotropy = maxAniso;
+          std.map.needsUpdate = true;
+        }
+        if ("roughness" in std && typeof std.roughness === "number") {
+          std.roughness = Math.max(0.62, std.roughness);
+        }
+      }
+    });
+  }
+
+  // Capture exact Mixamo bone local bases & segment lengths BEFORE any clip plays
+  const bindSpec = rigKind === "caseA" ? captureMixamoBindSpec(idleFbx) : null;
+  const humanKitAssets =
+    rigKind === "caseA" ? createMixamoHumanKitAssets(maxAniso) : null;
 
   // Measure bind-pose height once to scale every player to exactly 1.80m grounded at y = 0.0
   idleFbx.position.set(0, 0, 0);
@@ -974,14 +1017,18 @@ export async function tryLoadMixamoFbxBundle(): Promise<MixamoFbxTemplate | null
       kitMaterials[k].surfaceMat.dispose();
       kitMaterials[k].jointsMat.dispose();
     }
+    humanKitAssets?.dispose();
     disposeObjectTreeResources(idleFbx);
   };
 
   return {
+    rigKind,
     baseScene: idleFbx,
     clips,
     normalizedScale,
     groundOffsetY,
+    bindSpec,
+    humanKitAssets,
     kitMaterials,
     dispose,
   };
@@ -1031,6 +1078,7 @@ export async function tryLoadGlbRig(
 interface PlayerAnimRuntime {
   id: string;
   isGk: boolean;
+  jerseyNumber: number;
   kit: MixamoRoleKit;
   phaseOffset: number;
   state: FSMAnimationState;
@@ -1058,6 +1106,7 @@ interface PlayerAnimRuntime {
   fbxMount?: THREE.Group;
   modelClone?: THREE.Object3D;
   skinnedMeshes?: THREE.SkinnedMesh[];
+  mountedMeshes?: THREE.Mesh[];
   mixer?: THREE.AnimationMixer;
   actions?: Map<string, THREE.AnimationAction>;
   mixamoActions?: Partial<Record<MixamoClipName, THREE.AnimationAction>>;
@@ -1082,6 +1131,7 @@ export class PlayerAnimationController {
     id: string,
     isGk: boolean,
     kit: MixamoRoleKit,
+    jerseyNumber: number,
     phaseOffset: number,
     rig: PlayerJointRig,
     fbxMount?: THREE.Group
@@ -1096,6 +1146,7 @@ export class PlayerAnimationController {
       existing.fbxMount = fbxMount;
       existing.isGk = isGk;
       existing.kit = kit;
+      existing.jerseyNumber = jerseyNumber;
       existing.targetYaw = initialYaw;
       existing.smoothedYaw = initialYaw;
       existing.hasYawInitialized = true;
@@ -1108,6 +1159,7 @@ export class PlayerAnimationController {
     const rt: PlayerAnimRuntime = {
       id,
       isGk,
+      jerseyNumber,
       kit,
       phaseOffset,
       state: initialState,
@@ -1172,20 +1224,50 @@ export class PlayerAnimationController {
 
     const kitMats = template.kitMaterials[rt.kit];
     const skinnedMeshes: THREE.SkinnedMesh[] = [];
+    let mountedMeshes: THREE.Mesh[] = [];
 
-    cloned.traverse((obj) => {
-      const skinned = obj as THREE.SkinnedMesh;
-      if (skinned.isSkinnedMesh) {
+    if (
+      template.rigKind === "caseA" &&
+      template.bindSpec &&
+      template.humanKitAssets
+    ) {
+      // Case A (Y-Bot / X-Bot robot): hide robotic SkinnedMeshes completely & drive human meshes on Mixamo bones
+      cloned.traverse((obj) => {
+        const skinned = obj as THREE.SkinnedMesh;
+        if (skinned.isSkinnedMesh) {
+          skinned.visible = false;
+          skinned.castShadow = false;
+          skinned.receiveShadow = false;
+          skinned.frustumCulled = false;
+        }
+      });
+      mountedMeshes = attachHumanFootballerToMixamoClone(
+        cloned,
+        template.bindSpec,
+        template.humanKitAssets,
+        rt.id,
+        rt.jerseyNumber,
+        rt.kit,
+        rt.isGk,
+        this.fbxCastShadow
+      );
+    } else {
+      // Case B (human FBX): keep skin/face/hair/boot textures intact; tint only jersey/shorts materials
+      cloned.traverse((obj) => {
+        const skinned = obj as THREE.SkinnedMesh;
+        if (!skinned.isSkinnedMesh) return;
         const lowerName = skinned.name.toLowerCase();
-        skinned.material = lowerName.includes("joint")
-          ? kitMats.jointsMat
-          : kitMats.surfaceMat;
+        if (/(shirt|jersey|torso|top|kit)/i.test(lowerName)) {
+          skinned.material = kitMats.surfaceMat;
+        } else if (/(short|pant)/i.test(lowerName)) {
+          skinned.material = kitMats.jointsMat;
+        }
         skinned.frustumCulled = false;
         skinned.castShadow = this.fbxCastShadow;
         skinned.receiveShadow = false;
         skinnedMeshes.push(skinned);
-      }
-    });
+      });
+    }
 
     const mixer = new THREE.AnimationMixer(cloned);
     const mixamoActions: Partial<Record<MixamoClipName, THREE.AnimationAction>> =
@@ -1213,6 +1295,7 @@ export class PlayerAnimationController {
 
     rt.modelClone = cloned;
     rt.skinnedMeshes = skinnedMeshes;
+    rt.mountedMeshes = mountedMeshes;
     rt.mixer = mixer;
     rt.mixamoActions = mixamoActions;
     rt.activeAction = undefined;
@@ -1262,9 +1345,15 @@ export class PlayerAnimationController {
   setFbxCastShadow(castShadow: boolean): void {
     this.fbxCastShadow = castShadow;
     this.runtimes.forEach((rt) => {
-      if (!rt.skinnedMeshes) return;
-      for (let i = 0; i < rt.skinnedMeshes.length; i += 1) {
-        rt.skinnedMeshes[i].castShadow = castShadow;
+      if (rt.skinnedMeshes) {
+        for (let i = 0; i < rt.skinnedMeshes.length; i += 1) {
+          rt.skinnedMeshes[i].castShadow = castShadow;
+        }
+      }
+      if (rt.mountedMeshes) {
+        for (let i = 0; i < rt.mountedMeshes.length; i += 1) {
+          rt.mountedMeshes[i].castShadow = castShadow;
+        }
       }
     });
   }

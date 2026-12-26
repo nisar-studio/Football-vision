@@ -554,14 +554,14 @@ export function StadiumLighting({
         color="#F4F8FF"
         castShadow={shadowsEnabled}
         shadow-mapSize={shadowMapResolution}
-        shadow-bias={-0.00035}
-        shadow-normalBias={0.03}
-        shadow-camera-near={15}
-        shadow-camera-far={165}
-        shadow-camera-left={-60}
-        shadow-camera-right={60}
-        shadow-camera-top={42}
-        shadow-camera-bottom={-42}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.035}
+        shadow-camera-near={20}
+        shadow-camera-far={210}
+        shadow-camera-left={-62}
+        shadow-camera-right={62}
+        shadow-camera-top={44}
+        shadow-camera-bottom={-44}
       />
 
       <directionalLight

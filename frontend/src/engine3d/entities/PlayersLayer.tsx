@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { SHARED_INTERPOLATED_FRAME } from "../../store/frameBuffer";
 import {
@@ -83,6 +83,8 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     { showJerseyBadges = true, graphicsQuality = GraphicsQuality.HIGH },
     ref
   ) {
+    const { gl } = useThree();
+    const maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
     const playerGroupsRef = useRef<Map<string, THREE.Group>>(new Map());
     const haloMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
     const glbSlotsRef = useRef<
@@ -236,7 +238,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
     useEffect(() => {
       let cancelled = false;
 
-      void tryLoadMixamoFbxBundle().then((bundle) => {
+      void tryLoadMixamoFbxBundle(maxAniso).then((bundle) => {
         if (bundle) {
           if (cancelled) {
             bundle.dispose();
@@ -262,7 +264,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
         document.body.style.cursor = "auto";
         animController.dispose();
       };
-    }, [animController, attachClonedModelToSlot]);
+    }, [animController, attachClonedModelToSlot, maxAniso]);
 
     useEffect(() => {
       const created = createSharedPlayerAssets();
@@ -574,6 +576,7 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           player.id,
           player.positionCode === "GK",
           resolveKitType(player),
+          player.jerseyNumber,
           phaseOffset,
           rig,
           glbMount

@@ -9,7 +9,6 @@ import {
   useState,
 } from "react";
 import { Canvas, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
-import { PerformanceMonitor } from "@react-three/drei";
 import { Activity, ChevronDown, ChevronUp } from "lucide-react";
 import * as THREE from "three";
 import {
@@ -334,16 +333,6 @@ export function ArenaCanvas({
     return () => controller.abort();
   }, [activeMatchId, setMatchAnalytics]);
 
-  const maxDprForQuality =
-    graphicsQuality === GraphicsQuality.HIGH
-      ? 1.5
-      : graphicsQuality === GraphicsQuality.MEDIUM
-        ? 1.25
-        : 1.0;
-
-  const [adaptiveDpr, setAdaptiveDpr] = useState(1.5);
-  const effectiveDpr = Math.min(adaptiveDpr, maxDprForQuality);
-
   const shadowsProp: "percentage" | false =
     graphicsQuality === GraphicsQuality.HIGH
       ? "percentage"
@@ -411,7 +400,7 @@ export function ArenaCanvas({
       >
         <Canvas
           shadows={shadowsProp}
-          dpr={[1, effectiveDpr]}
+          dpr={[1, 2]}
           camera={{
             position: CAMERA_POSES[CameraPreset.INTRO].position,
             fov: CAMERA_POSES[CameraPreset.INTRO].fov,
@@ -419,21 +408,16 @@ export function ArenaCanvas({
             far: 600,
           }}
           gl={{
-            antialias: graphicsQuality !== GraphicsQuality.LOW,
+            antialias: true,
             powerPreference: "high-performance",
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.12,
+            toneMappingExposure: 1.16,
           }}
           onPointerMissed={() => selectPlayer(null)}
         >
           <WebGLLifecycleHelper
             onContextLost={handleContextLost}
             onContextRestored={handleContextRestored}
-          />
-
-          <PerformanceMonitor
-            onDecline={() => setAdaptiveDpr(1)}
-            onIncline={() => setAdaptiveDpr(1.5)}
           />
 
           <StadiumLighting graphicsQuality={graphicsQuality} />
