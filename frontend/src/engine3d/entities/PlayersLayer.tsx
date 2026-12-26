@@ -234,16 +234,13 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
       animController.setFbxCastShadow(graphicsQuality !== GraphicsQuality.LOW);
     }, [graphicsQuality, animController]);
 
-    // StrictMode-safe Mixamo FBX loading (with optional GLB & procedural fallbacks)
+    // StrictMode-safe singleton cached Mixamo FBX loading (with optional GLB & procedural fallbacks)
     useEffect(() => {
       let cancelled = false;
 
       void tryLoadMixamoFbxBundle(maxAniso).then((bundle) => {
+        if (cancelled) return;
         if (bundle) {
-          if (cancelled) {
-            bundle.dispose();
-            return;
-          }
           animController.attachMixamoFbxTemplate(
             bundle,
             shadowsEnabledRef.current,
@@ -252,15 +249,25 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           return;
         }
 
-        if (cancelled) return;
         void tryLoadGlbRig("/models/player_rig.glb").then((template) => {
           if (cancelled || !template) return;
           animController.attachGlbTemplate(template, attachClonedModelToSlot);
         });
       });
 
+      const debugWin = window as unknown as {
+        __fvGetPlayerAnimSnapshot?: () => ReturnType<
+          PlayerAnimationController["getDebugMotionSnapshot"]
+        >;
+      };
+      const snapshotFn = () => animController.getDebugMotionSnapshot();
+      debugWin.__fvGetPlayerAnimSnapshot = snapshotFn;
+
       return () => {
         cancelled = true;
+        if (debugWin.__fvGetPlayerAnimSnapshot === snapshotFn) {
+          delete debugWin.__fvGetPlayerAnimSnapshot;
+        }
         document.body.style.cursor = "auto";
         animController.dispose();
       };
@@ -381,13 +388,14 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
             group.position.set(pf.x, 0, pf.z);
           }
 
+          const authoritativeSpeed = Math.hypot(pf.vx, pf.vz);
           animController.setPlayerMotion(
             pf.playerId,
             mapContractStateToFsm(
               pf.animationState,
               gkPlayerIds.has(pf.playerId) || pf.jerseyNumber === 1
             ),
-            pf.speed,
+            authoritativeSpeed,
             pf.yaw,
             bx - pf.x,
             bz - pf.z,
@@ -504,7 +512,9 @@ export const PlayersLayer = forwardRef<PlayersLayerHandle, PlayersLayerProps>(
           });
         }
 
-        const matchDt = isPlaying ? clampedRawDt * playbackSpeed : 0;
+        const matchDt = isPlaying
+          ? Math.min(rawDelta, 0.05) * playbackSpeed
+          : 0;
         animController.updatePlayback(matchDt, clampedRawDt, clockSec, snapPose);
       } else {
         prevBallRef.current.valid = false;

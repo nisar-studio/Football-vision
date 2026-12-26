@@ -9,6 +9,7 @@ import {
   getMatchEvents,
   getMatchFrames,
   getRulesCatalog,
+  isAbortError,
   listMatches,
   runScenario,
   simulateMatch,
@@ -60,6 +61,7 @@ export const playbackClockRef = {
 };
 
 let activeLoadAbortController: AbortController | null = null;
+let activeLoadSeq = 0;
 let activeAiAbortController: AbortController | null = null;
 
 interface PlaybackState {
@@ -240,10 +242,18 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
   loadMatch: async (matchId, options = {}) => {
     const { autoPlay = true, preserveIncident = false } = options;
-    activeLoadAbortController?.abort();
-    activeAiAbortController?.abort();
+    activeLoadSeq += 1;
+    const loadSeq = activeLoadSeq;
+    activeLoadAbortController?.abort(
+      new DOMException("Superseded by newer match load", "AbortError")
+    );
+    activeAiAbortController?.abort(
+      new DOMException("Superseded by match switch", "AbortError")
+    );
     const controller = new AbortController();
     activeLoadAbortController = controller;
+    const isStale = () =>
+      controller.signal.aborted || loadSeq !== activeLoadSeq;
 
     const uiStore = useUIStore.getState();
     if (!preserveIncident) {
@@ -264,12 +274,12 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     // Load deterministic tactical analytics concurrently in background without blocking playback start
     void getMatchAnalytics(matchId, controller.signal)
       .then((analytics) => {
-        if (!controller.signal.aborted) {
+        if (!isStale()) {
           useUIStore.getState().setMatchAnalytics(analytics);
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
+        if (!isStale()) {
           useUIStore.getState().setAnalyticsLoading(false);
         }
       });
@@ -279,24 +289,28 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         getMatchDetail(matchId, controller.signal),
         getMatchEvents(matchId, controller.signal),
       ]);
-      if (controller.signal.aborted) return;
+      if (isStale()) return;
 
+      const initialBatchEnd = Math.min(Math.max(0, detail.total_chunks - 1), 3);
+      const firstFrames =
+        detail.total_chunks > 0
+          ? await getMatchFrames(
+              matchId,
+              0,
+              initialBatchEnd,
+              controller.signal
+            )
+          : null;
+      if (isStale()) return;
+
+      // Only reset frameBuffer once the replacement payload has arrived cleanly
       frameBuffer.reset(
         detail.match.match_id,
         detail.match.frame_rate_hz,
         detail.match.duration_seconds
       );
       frameBuffer.setMatchContext(detail, eventsRes.events);
-
-      const initialBatchEnd = Math.min(Math.max(0, detail.total_chunks - 1), 3);
-      if (detail.total_chunks > 0) {
-        const firstFrames = await getMatchFrames(
-          matchId,
-          0,
-          initialBatchEnd,
-          controller.signal
-        );
-        if (controller.signal.aborted) return;
+      if (firstFrames) {
         frameBuffer.ingestChunks(firstFrames.chunks);
       }
 
@@ -325,7 +339,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         nextChunk < detail.total_chunks;
         nextChunk += batchSize
       ) {
-        if (controller.signal.aborted) return;
+        if (isStale()) return;
         const endChunk = Math.min(detail.total_chunks - 1, nextChunk + batchSize - 1);
         const batch = await getMatchFrames(
           matchId,
@@ -333,14 +347,14 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
           endChunk,
           controller.signal
         );
-        if (controller.signal.aborted) return;
+        if (isStale()) return;
         if (frameBuffer.getMatchId() === matchId) {
           frameBuffer.ingestChunks(batch.chunks);
           set({ loadedChunksCount: frameBuffer.getLoadedChunkCount() });
         }
       }
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (isStale() || isAbortError(error)) return;
       useUIStore.getState().setAnalyticsLoading(false);
       const message =
         error instanceof Error
@@ -528,7 +542,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       void get().fetchRulesCatalog();
     }
 
-    activeAiAbortController?.abort();
+    activeAiAbortController?.abort(
+      new DOMException("Superseded by newer AI question", "AbortError")
+    );
     const controller = new AbortController();
     activeAiAbortController = controller;
 
@@ -573,7 +589,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       useUIStore.getState().setAiLoading(false);
       return response;
     } catch (error) {
-      if (controller.signal.aborted) return null;
+      if (controller.signal.aborted || isAbortError(error)) return null;
       const status = error instanceof ApiError ? error.status : undefined;
       const message =
         error instanceof Error

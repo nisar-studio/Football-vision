@@ -118,10 +118,12 @@ export function ArenaPage() {
       }
     } else {
       void fetchMatchesList().then((matches) => {
+        const pbState = usePlaybackStore.getState();
         if (
           cancelled ||
           matches.length === 0 ||
-          usePlaybackStore.getState().activeMatchId !== null
+          pbState.activeMatchId !== null ||
+          pbState.isLoadingMatch
         ) {
           return;
         }

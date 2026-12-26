@@ -857,12 +857,78 @@ async function fetchAndParseFbx(
   }
 }
 
+const MIXAMO_CLIP_ORDER: readonly MixamoClipName[] = [
+  "Idle",
+  "Jog",
+  "Sprint",
+  "Kick",
+  "Tackle",
+];
+
+// Module-level singleton cache so React <StrictMode> double-mounts and route switches
+// never re-parse FBX files or dispose shared geometries/clips while players bind.
+let cachedMixamoBundlePromise: Promise<MixamoFbxTemplate | null> | null = null;
+let cachedMixamoBundle: MixamoFbxTemplate | null = null;
+
+function applyMaxAnisoToBundle(template: MixamoFbxTemplate, maxAniso: number): void {
+  if (template.rigKind === "caseB") {
+    template.baseScene.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.material) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        const std = mat as THREE.MeshStandardMaterial;
+        if (std.map && std.map.anisotropy < maxAniso) {
+          std.map.anisotropy = maxAniso;
+          std.map.needsUpdate = true;
+        }
+      }
+    });
+  }
+}
+
+export function disposeCachedMixamoFbxBundle(): void {
+  if (cachedMixamoBundle) {
+    cachedMixamoBundle.dispose();
+    cachedMixamoBundle = null;
+  }
+  cachedMixamoBundlePromise = null;
+}
+
 export async function tryLoadMixamoFbxBundle(
   maxAniso = 8
 ): Promise<MixamoFbxTemplate | null> {
   if (typeof window === "undefined") {
     return null;
   }
+  if (cachedMixamoBundle) {
+    applyMaxAnisoToBundle(cachedMixamoBundle, maxAniso);
+    return cachedMixamoBundle;
+  }
+  if (cachedMixamoBundlePromise) {
+    return cachedMixamoBundlePromise;
+  }
+
+  cachedMixamoBundlePromise = loadMixamoFbxBundleUncached(maxAniso).then(
+    (bundle) => {
+      if (bundle) {
+        cachedMixamoBundle = bundle;
+      } else {
+        cachedMixamoBundlePromise = null;
+      }
+      return bundle;
+    },
+    () => {
+      cachedMixamoBundlePromise = null;
+      return null;
+    }
+  );
+  return cachedMixamoBundlePromise;
+}
+
+async function loadMixamoFbxBundleUncached(
+  maxAniso = 8
+): Promise<MixamoFbxTemplate | null> {
 
   const loader = new FBXLoader();
   const [idleFbx, jogFbx, sprintFbx, kickFbx, tackleFbx] = await Promise.all([
@@ -1084,6 +1150,8 @@ interface PlayerAnimRuntime {
   state: FSMAnimationState;
   stateElapsed: number;
   speed: number;
+  smoothedSpeed: number;
+  locoClip: "Idle" | "Jog" | "Sprint";
   stridePhase: number;
   locoIntensity: number;
   idleTime: number;
@@ -1110,12 +1178,35 @@ interface PlayerAnimRuntime {
   mixer?: THREE.AnimationMixer;
   actions?: Map<string, THREE.AnimationAction>;
   mixamoActions?: Partial<Record<MixamoClipName, THREE.AnimationAction>>;
+  clipWeights: Record<MixamoClipName, number>;
   activeAction?: THREE.AnimationAction;
   activeMixamoClip?: MixamoClipName;
-  oneShotClip?: MixamoClipName;
-  oneShotTimer?: number;
-  oneShotDuration?: number;
-  oneShotReturning?: boolean;
+  activeOneShot: "Kick" | "Tackle" | null;
+  oneShotRemaining: number;
+  oneShotDuration: number;
+  sampleBone?: THREE.Object3D | null;
+}
+
+const SCRATCH_BONE_WORLD = new THREE.Vector3();
+
+export interface PlayerAnimDebugEntry {
+  id: string;
+  clip: string;
+  locoClip: string;
+  activeOneShot: string | null;
+  oneShotRemaining: number;
+  smoothedSpeed: number;
+  rawSpeed: number;
+  actionTime: number;
+  weightSum: number;
+  weights: Record<MixamoClipName, number>;
+  rootX: number;
+  rootZ: number;
+  rootYaw: number;
+  boneWorldX: number;
+  boneWorldY: number;
+  boneWorldZ: number;
+  hasMixer: boolean;
 }
 
 export class PlayerAnimationController {
@@ -1165,6 +1256,8 @@ export class PlayerAnimationController {
       state: initialState,
       stateElapsed: 0,
       speed: 0,
+      smoothedSpeed: 0,
+      locoClip: "Idle",
       stridePhase: phaseOffset,
       locoIntensity: 0,
       idleTime: 0,
@@ -1183,6 +1276,11 @@ export class PlayerAnimationController {
       actionDuration: 0.45,
       actionSideSign: 0,
       kickCooldown: 0,
+      clipWeights: { Idle: 1, Jog: 0, Sprint: 0, Kick: 0, Tackle: 0 },
+      activeOneShot: null,
+      oneShotRemaining: 0,
+      oneShotDuration: 0,
+      sampleBone: null,
       rig,
       fbxMount,
     };
@@ -1272,26 +1370,29 @@ export class PlayerAnimationController {
     const mixer = new THREE.AnimationMixer(cloned);
     const mixamoActions: Partial<Record<MixamoClipName, THREE.AnimationAction>> =
       {};
-    const clipNames: MixamoClipName[] = [
-      "Idle",
-      "Jog",
-      "Sprint",
-      "Kick",
-      "Tackle",
-    ];
-    for (const name of clipNames) {
+    for (let i = 0; i < MIXAMO_CLIP_ORDER.length; i += 1) {
+      const name = MIXAMO_CLIP_ORDER[i];
       const clip = template.clips[name];
       if (!clip) continue;
       const action = mixer.clipAction(clip);
       if (name === "Kick" || name === "Tackle") {
         action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = false;
       } else {
         action.setLoop(THREE.LoopRepeat, Infinity);
-        action.clampWhenFinished = false;
       }
+      action.clampWhenFinished = false;
+      action.enabled = true;
+      action.paused = false;
       mixamoActions[name] = action;
     }
+
+    // Grab a moving extremity bone (right foot / hand / hips) for zero-alloc animation telemetry
+    let sampleBone: THREE.Object3D | null = null;
+    cloned.traverse((obj) => {
+      if (!sampleBone && canonicalBoneKey(obj.name) === "rightfoot") {
+        sampleBone = obj;
+      }
+    });
 
     rt.modelClone = cloned;
     rt.skinnedMeshes = skinnedMeshes;
@@ -1300,31 +1401,18 @@ export class PlayerAnimationController {
     rt.mixamoActions = mixamoActions;
     rt.activeAction = undefined;
     rt.activeMixamoClip = undefined;
-    rt.oneShotClip = undefined;
-    rt.oneShotTimer = 0;
+    rt.activeOneShot = null;
+    rt.oneShotRemaining = 0;
     rt.oneShotDuration = 0;
-    rt.oneShotReturning = false;
+    rt.sampleBone = sampleBone;
 
     attachTarget(rt.id, cloned);
 
-    const startClip = this.resolveMixamoLocomotionClip(
-      rt.state,
-      resolveEffectiveSpeed(rt.state, rt.speed)
-    );
-    const startAction = mixamoActions[startClip] ?? mixamoActions.Idle;
-    if (startAction) {
-      startAction.reset().setEffectiveWeight(1).play();
-      // Stagger initial idle/locomotion phase so 22 players never pulse in lockstep
-      if (startClip === "Idle" || startClip === "Jog" || startClip === "Sprint") {
-        const dur = startAction.getClip().duration;
-        if (dur > 0.1) {
-          startAction.time = (rt.phaseOffset / TAU) * dur;
-        }
-      }
-      rt.activeAction = startAction;
-      rt.activeMixamoClip = startClip;
-      mixer.update(0);
-    }
+    rt.smoothedSpeed = Math.max(0, rt.speed);
+    const startClip = this.resolveInitialLocoClip(rt.state, rt.smoothedSpeed);
+    rt.locoClip = startClip;
+    this.snapMixamoWeights(rt, startClip, true);
+    mixer.update(0);
   }
 
   attachMixamoFbxTemplate(
@@ -1388,6 +1476,7 @@ export class PlayerAnimationController {
     const rt = this.runtimes.get(playerId);
     if (!rt) return;
     rt.speed = speed;
+    rt.smoothedSpeed = speed;
     if (rt.rig) {
       rt.targetYaw = rt.rig.root.rotation.y;
       rt.smoothedYaw = rt.targetYaw;
@@ -1407,13 +1496,15 @@ export class PlayerAnimationController {
       } else if (nextState === FSMAnimationState.TACKLE) {
         this.startMixamoOneShot(rt, "Tackle", 0);
       } else {
-        rt.oneShotClip = undefined;
-        rt.oneShotTimer = 0;
-        const loco = this.resolveMixamoLocomotionClip(
+        rt.activeOneShot = null;
+        rt.oneShotRemaining = 0;
+        const loco = this.resolveInitialLocoClip(
           nextState,
           resolveEffectiveSpeed(nextState, speed)
         );
-        this.crossFadeMixamoClip(rt, loco, 0.22);
+        rt.locoClip = loco;
+        this.snapMixamoWeights(rt, loco, false);
+        rt.mixer.update(0);
       }
     } else if (rt.mixer && rt.actions) {
       this.triggerGlbClip(rt, nextState);
@@ -1528,26 +1619,19 @@ export class PlayerAnimationController {
       rt.locoIntensity = 0;
       rt.forwardLean = 0.045;
       rt.hasYawInitialized = false;
-      rt.oneShotClip = undefined;
-      rt.oneShotTimer = 0;
+      rt.activeOneShot = null;
+      rt.oneShotRemaining = 0;
       rt.oneShotDuration = 0;
-      rt.oneShotReturning = false;
 
       if (rt.mixer && rt.mixamoActions) {
-        const loco = this.resolveMixamoLocomotionClip(
+        rt.smoothedSpeed = Math.max(0, rt.speed);
+        const loco = this.resolveInitialLocoClip(
           rt.state,
-          resolveEffectiveSpeed(rt.state, rt.speed)
+          rt.smoothedSpeed
         );
-        const target = rt.mixamoActions[loco] ?? rt.mixamoActions.Idle;
-        if (target) {
-          if (rt.activeAction && rt.activeAction !== target) {
-            rt.activeAction.stop();
-          }
-          target.reset().setEffectiveWeight(1).play();
-          rt.activeAction = target;
-          rt.activeMixamoClip = loco;
-          rt.mixer.update(0);
-        }
+        rt.locoClip = loco;
+        this.snapMixamoWeights(rt, loco, false);
+        rt.mixer.update(0);
         if (rt.fbxMount) {
           rt.fbxMount.rotation.set(0, 0, 0);
         }
@@ -1555,43 +1639,98 @@ export class PlayerAnimationController {
     });
   }
 
-  private resolveMixamoLocomotionClip(
+  private resolveInitialLocoClip(
     state: FSMAnimationState,
     effSpeed: number
-  ): MixamoClipName {
-    if (effSpeed < 0.45) {
-      return "Idle";
+  ): "Idle" | "Jog" | "Sprint" {
+    if (effSpeed > 4.6 || (state === FSMAnimationState.SPRINT && effSpeed > 0.55)) {
+      return "Sprint";
     }
-    if (effSpeed <= 4.4 && state !== FSMAnimationState.SPRINT) {
+    if (effSpeed > 0.55) {
       return "Jog";
     }
-    return "Sprint";
+    return "Idle";
   }
 
-  private crossFadeMixamoClip(
+  private resolveMixamoLocomotionWithHysteresis(
     rt: PlayerAnimRuntime,
-    clipName: MixamoClipName,
-    fadeDuration = 0.22
+    smoothedSpeed: number
+  ): "Idle" | "Jog" | "Sprint" {
+    let next = rt.locoClip;
+    if (next === "Idle") {
+      if (smoothedSpeed > 4.6) next = "Sprint";
+      else if (smoothedSpeed > 0.55) next = "Jog";
+    } else if (next === "Jog") {
+      if (smoothedSpeed > 4.6) next = "Sprint";
+      else if (smoothedSpeed < 0.3) next = "Idle";
+    } else {
+      if (smoothedSpeed < 0.3) next = "Idle";
+      else if (smoothedSpeed < 3.8) next = "Jog";
+    }
+    rt.locoClip = next;
+    return next;
+  }
+
+  private snapMixamoWeights(
+    rt: PlayerAnimRuntime,
+    targetClip: MixamoClipName,
+    staggerPhase: boolean
   ): void {
     const actions = rt.mixamoActions;
     if (!actions) return;
-    const nextAction = actions[clipName] ?? actions.Idle;
-    if (!nextAction) return;
-    if (rt.activeAction === nextAction && rt.activeMixamoClip === clipName) {
+
+    const resolvedTarget: MixamoClipName = actions[targetClip]
+      ? targetClip
+      : actions.Idle
+        ? "Idle"
+        : targetClip;
+
+    let activeSum = 0;
+    for (let i = 0; i < MIXAMO_CLIP_ORDER.length; i += 1) {
+      const name = MIXAMO_CLIP_ORDER[i];
+      const action = actions[name];
+      if (!action) {
+        rt.clipWeights[name] = 0;
+        continue;
+      }
+      const isLoop = name === "Idle" || name === "Jog" || name === "Sprint";
+      const w = name === resolvedTarget ? 1 : 0;
+      rt.clipWeights[name] = w;
+      action.enabled = true;
+      action.paused = false;
+      action.setEffectiveWeight(w);
+      if (isLoop) {
+        action.setLoop(THREE.LoopRepeat, Infinity);
+        action.clampWhenFinished = false;
+        if (!action.isRunning()) {
+          action.reset();
+          if (staggerPhase) {
+            const dur = action.getClip().duration;
+            if (dur > 0.1) {
+              action.time = (rt.phaseOffset / TAU) * dur;
+            }
+          }
+          action.play();
+        }
+      } else if (w === 0) {
+        action.setEffectiveWeight(0);
+      }
+      activeSum += w;
+    }
+
+    if (activeSum < 1e-4 && actions.Idle) {
+      rt.clipWeights.Idle = 1;
+      actions.Idle.enabled = true;
+      actions.Idle.paused = false;
+      actions.Idle.setEffectiveWeight(1);
+      if (!actions.Idle.isRunning()) actions.Idle.play();
+      rt.activeAction = actions.Idle;
+      rt.activeMixamoClip = "Idle";
       return;
     }
 
-    nextAction.enabled = true;
-    nextAction.reset();
-    nextAction.setEffectiveWeight(1);
-    nextAction.play();
-
-    if (rt.activeAction && rt.activeAction !== nextAction) {
-      rt.activeAction.crossFadeTo(nextAction, fadeDuration, false);
-    }
-
-    rt.activeAction = nextAction;
-    rt.activeMixamoClip = clipName;
+    rt.activeAction = actions[resolvedTarget] ?? actions.Idle;
+    rt.activeMixamoClip = resolvedTarget;
   }
 
   private startMixamoOneShot(
@@ -1604,33 +1743,27 @@ export class PlayerAnimationController {
     const nextAction = actions[clipName];
     if (!nextAction) return;
 
-    const rawDur = nextAction.getClip().duration;
-    const playDur =
-      clipName === "Tackle"
-        ? Math.max(0.45, Math.min(rawDur, 1.15))
-        : Math.max(0.42, Math.min(rawDur, 0.92));
+    const rawDur = nextAction.getClip().duration || 0.65;
+    // Hard-cap one-shot duration at min(clip.duration, 0.85s) so locomotion can never lock
+    const playDur = Math.max(0.2, Math.min(rawDur, 0.85));
+    const clampedInit = Math.max(0, Math.min(playDur, initialElapsed));
 
     nextAction.enabled = true;
+    nextAction.paused = false;
     nextAction.setLoop(THREE.LoopOnce, 1);
     nextAction.clampWhenFinished = false;
     nextAction.reset();
     nextAction.setEffectiveTimeScale(1.0);
-    nextAction.setEffectiveWeight(1);
-    if (initialElapsed > 0) {
-      nextAction.time = Math.min(rawDur, initialElapsed);
+    if (clampedInit > 0) {
+      nextAction.time = Math.min(rawDur, clampedInit);
     }
     nextAction.play();
 
-    if (rt.activeAction && rt.activeAction !== nextAction) {
-      rt.activeAction.crossFadeTo(nextAction, 0.16, false);
-    }
-
+    rt.activeOneShot = clipName;
+    rt.oneShotDuration = playDur;
+    rt.oneShotRemaining = Math.max(0, playDur - clampedInit);
     rt.activeAction = nextAction;
     rt.activeMixamoClip = clipName;
-    rt.oneShotClip = clipName;
-    rt.oneShotDuration = playDur;
-    rt.oneShotTimer = Math.max(0, Math.min(playDur, initialElapsed));
-    rt.oneShotReturning = false;
   }
 
   private triggerGlbClip(
@@ -1660,7 +1793,8 @@ export class PlayerAnimationController {
     matchClock: number,
     snapPose: boolean
   ): void {
-    const mDt = Math.min(Math.max(matchDt, 0), 0.05);
+    // PlayersLayer passes min(rawDelta, 0.05) * playbackSpeed when playing, 0 when paused
+    const mDt = Math.min(Math.max(matchDt, 0), 0.12);
     const iDt = Math.min(Math.max(idleDt, 0), 0.05);
     const blendLambda = 18;
 
@@ -1681,24 +1815,35 @@ export class PlayerAnimationController {
         }
       }
 
-      // Path A: Direct Mixamo FBX AnimationMixer cross-fading (zero allocs, slow-mo accurate)
+      // Path A: Deterministic weight-damped Mixamo FBX AnimationMixer (zero allocs, no crossFadeTo deadlocks)
       if (rt.mixer && rt.mixamoActions) {
-        const rig = rt.rig;
-        if (rig) {
-          if (snapPose) {
-            rt.smoothedYaw = rt.targetYaw;
-            rt.hasYawInitialized = true;
-            rig.root.rotation.y = rt.smoothedYaw;
-            rt.yawRate = 0;
-            rt.bankRoll = 0;
-            rt.forwardLean = 0;
-          } else if (mDt > 0) {
+        const actions = rt.mixamoActions;
+        const rawSpeed = Math.max(0, rt.speed);
+
+        if (snapPose) {
+          rt.smoothedSpeed = rawSpeed;
+          rt.smoothedYaw = rt.targetYaw;
+          rt.hasYawInitialized = true;
+          rt.yawRate = 0;
+          rt.bankRoll = 0;
+          rt.forwardLean = 0;
+          if (rt.rig) {
+            rt.rig.root.rotation.y = rt.smoothedYaw;
+          }
+        } else if (mDt > 0) {
+          rt.smoothedSpeed = THREE.MathUtils.damp(
+            rt.smoothedSpeed,
+            rawSpeed,
+            10,
+            mDt
+          );
+          if (rt.rig) {
             const prevYaw = rt.smoothedYaw;
             const yawDiff = wrapAngleRad(rt.targetYaw - prevYaw);
             rt.smoothedYaw = wrapAngleRad(
               prevYaw + yawDiff * (1 - Math.exp(-14 * mDt))
             );
-            rig.root.rotation.y = rt.smoothedYaw;
+            rt.rig.root.rotation.y = rt.smoothedYaw;
 
             const instYawRate = THREE.MathUtils.clamp(
               wrapAngleRad(rt.smoothedYaw - prevYaw) / Math.max(mDt, 1e-4),
@@ -1706,7 +1851,7 @@ export class PlayerAnimationController {
               5.0
             );
             rt.yawRate = dampValue(rt.yawRate, instYawRate, 10, mDt);
-            const bankScale = smoothstep(0.6, 4.5, effSpeed);
+            const bankScale = smoothstep(0.6, 4.5, rt.smoothedSpeed);
             const targetBank = THREE.MathUtils.clamp(
               -rt.yawRate * 0.08 * bankScale,
               -0.14,
@@ -1715,9 +1860,13 @@ export class PlayerAnimationController {
             rt.bankRoll = dampValue(rt.bankRoll, targetBank, 11, mDt);
 
             const targetExtraLean =
-              effSpeed > 4.4 ? smoothstep(4.4, 7.6, effSpeed) * 0.1 : 0;
+              rt.smoothedSpeed > 4.4
+                ? smoothstep(4.4, 7.6, rt.smoothedSpeed) * 0.1
+                : 0;
             rt.forwardLean = dampValue(rt.forwardLean, targetExtraLean, 9.5, mDt);
           }
+        } else if (rt.rig) {
+          rt.rig.root.rotation.y = rt.smoothedYaw;
         }
 
         if (rt.fbxMount) {
@@ -1725,51 +1874,100 @@ export class PlayerAnimationController {
           rt.fbxMount.rotation.z = rt.bankRoll;
         }
 
-        const desiredLoco = this.resolveMixamoLocomotionClip(
-          rt.state,
-          effSpeed
-        );
-
-        if (rt.oneShotClip) {
+        // Explicit countdown guarantees Kick / Tackle one-shots can never lock locomotion
+        if (rt.activeOneShot) {
           if (mDt > 0) {
-            rt.oneShotTimer = (rt.oneShotTimer ?? 0) + mDt;
+            rt.oneShotRemaining -= mDt;
           }
-          const dur = rt.oneShotDuration ?? 0.65;
-          const t = rt.oneShotTimer ?? 0;
+          if (rt.oneShotRemaining <= 0) {
+            rt.oneShotRemaining = 0;
+            rt.activeOneShot = null;
+          }
+        }
 
-          if (!rt.oneShotReturning && t >= Math.max(0.18, dur - 0.22)) {
-            rt.oneShotReturning = true;
-            this.crossFadeMixamoClip(rt, desiredLoco, 0.22);
-          }
-          if (t >= dur) {
-            rt.oneShotClip = undefined;
-            rt.oneShotTimer = 0;
-            rt.oneShotReturning = false;
-          }
+        const locoTarget = snapPose
+          ? this.resolveInitialLocoClip(rt.state, rt.smoothedSpeed)
+          : this.resolveMixamoLocomotionWithHysteresis(rt, rt.smoothedSpeed);
+        if (snapPose) {
+          rt.locoClip = locoTarget;
+        }
+
+        const desiredClip: MixamoClipName = rt.activeOneShot ?? locoTarget;
+        const targetClip: MixamoClipName = actions[desiredClip]
+          ? desiredClip
+          : "Idle";
+
+        if (snapPose) {
+          this.snapMixamoWeights(rt, targetClip, false);
         } else {
-          this.crossFadeMixamoClip(rt, desiredLoco, 0.22);
-        }
-
-        // Velocity-matched AnimationAction timeScale so boots never skate across the turf
-        if (rt.activeAction && !rt.oneShotClip) {
-          if (rt.activeMixamoClip === "Jog") {
-            const activeSpd = effSpeed > 0.1 ? effSpeed : 3.2;
-            rt.activeAction.setEffectiveTimeScale(
-              THREE.MathUtils.clamp(activeSpd / 3.2, 0.55, 1.85)
-            );
-          } else if (rt.activeMixamoClip === "Sprint") {
-            const activeSpd = effSpeed > 0.1 ? effSpeed : 6.5;
-            rt.activeAction.setEffectiveTimeScale(
-              THREE.MathUtils.clamp(activeSpd / 6.5, 0.65, 1.75)
-            );
-          } else {
-            rt.activeAction.setEffectiveTimeScale(1.0);
+          // Damp every clip weight deterministically and normalize active weights to sum to 1.0
+          let weightSum = 0;
+          for (let i = 0; i < MIXAMO_CLIP_ORDER.length; i += 1) {
+            const name = MIXAMO_CLIP_ORDER[i];
+            const action = actions[name];
+            if (!action) {
+              rt.clipWeights[name] = 0;
+              continue;
+            }
+            const nextW =
+              mDt > 0
+                ? THREE.MathUtils.damp(
+                    rt.clipWeights[name],
+                    name === targetClip ? 1 : 0,
+                    11,
+                    mDt
+                  )
+                : rt.clipWeights[name];
+            rt.clipWeights[name] = nextW < 1e-4 ? 0 : nextW;
+            weightSum += rt.clipWeights[name];
           }
+
+          if (weightSum < 1e-4) {
+            rt.clipWeights[actions[targetClip] ? targetClip : "Idle"] = 1;
+            weightSum = 1;
+          }
+
+          const invSum = 1 / weightSum;
+          for (let i = 0; i < MIXAMO_CLIP_ORDER.length; i += 1) {
+            const name = MIXAMO_CLIP_ORDER[i];
+            const action = actions[name];
+            if (!action) continue;
+
+            const normW = rt.clipWeights[name] * invSum;
+            rt.clipWeights[name] = normW;
+            action.enabled = true;
+            action.setEffectiveWeight(normW);
+            if (normW > 0.001) {
+              action.paused = false;
+              const isLoop =
+                name === "Idle" || name === "Jog" || name === "Sprint";
+              if (isLoop && !action.isRunning()) {
+                action.play();
+              }
+            }
+
+            // Velocity-matched timeScale on locomotion clips so boots never skate across the turf
+            if (name === "Jog") {
+              const spd = rt.smoothedSpeed > 0.1 ? rt.smoothedSpeed : 3.2;
+              action.setEffectiveTimeScale(
+                THREE.MathUtils.clamp(spd / 3.2, 0.55, 1.85)
+              );
+            } else if (name === "Sprint") {
+              const spd = rt.smoothedSpeed > 0.1 ? rt.smoothedSpeed : 6.5;
+              action.setEffectiveTimeScale(
+                THREE.MathUtils.clamp(spd / 6.5, 0.65, 1.75)
+              );
+            } else {
+              action.setEffectiveTimeScale(1.0);
+            }
+          }
+
+          rt.activeMixamoClip = targetClip;
+          rt.activeAction = actions[targetClip] ?? actions.Idle;
         }
 
-        if (mDt > 0) {
-          rt.mixer.update(mDt);
-        }
+        // Unconditional mixer update every frame (0 when paused)
+        rt.mixer.update(mDt);
         return;
       }
 
@@ -2087,6 +2285,54 @@ export class PlayerAnimationController {
     return this.runtimes.get(playerId)?.state;
   }
 
+  getDebugMotionSnapshot(): PlayerAnimDebugEntry[] {
+    const out: PlayerAnimDebugEntry[] = [];
+    this.runtimes.forEach((rt) => {
+      const weights: Record<MixamoClipName, number> = {
+        Idle: rt.clipWeights.Idle,
+        Jog: rt.clipWeights.Jog,
+        Sprint: rt.clipWeights.Sprint,
+        Kick: rt.clipWeights.Kick,
+        Tackle: rt.clipWeights.Tackle,
+      };
+      const weightSum =
+        weights.Idle +
+        weights.Jog +
+        weights.Sprint +
+        weights.Kick +
+        weights.Tackle;
+      let bx = 0;
+      let by = 0;
+      let bz = 0;
+      if (rt.sampleBone) {
+        rt.sampleBone.getWorldPosition(SCRATCH_BONE_WORLD);
+        bx = SCRATCH_BONE_WORLD.x;
+        by = SCRATCH_BONE_WORLD.y;
+        bz = SCRATCH_BONE_WORLD.z;
+      }
+      out.push({
+        id: rt.id,
+        clip: rt.activeMixamoClip ?? rt.state,
+        locoClip: rt.locoClip,
+        activeOneShot: rt.activeOneShot,
+        oneShotRemaining: rt.oneShotRemaining,
+        smoothedSpeed: rt.smoothedSpeed,
+        rawSpeed: rt.speed,
+        actionTime: rt.activeAction?.time ?? 0,
+        weightSum,
+        weights,
+        rootX: rt.rig?.root.position.x ?? 0,
+        rootZ: rt.rig?.root.position.z ?? 0,
+        rootYaw: rt.rig?.root.rotation.y ?? 0,
+        boneWorldX: bx,
+        boneWorldY: by,
+        boneWorldZ: bz,
+        hasMixer: Boolean(rt.mixer),
+      });
+    });
+    return out;
+  }
+
   dispose(): void {
     this.runtimes.forEach((rt) => {
       if (rt.mixer) {
@@ -2104,10 +2350,9 @@ export class PlayerAnimationController {
       }
     });
     this.runtimes.clear();
-    if (this.fbxTemplate) {
-      this.fbxTemplate.dispose();
-      this.fbxTemplate = null;
-    }
+    // Never dispose cachedMixamoBundle here so React <StrictMode> double-mounts
+    // and route switches reuse the parsed FBX template without GPU races.
+    this.fbxTemplate = null;
     this.fbxAttachCallback = null;
     this.glbTemplate = null;
   }

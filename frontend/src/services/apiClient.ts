@@ -40,6 +40,16 @@ export function getApiBaseUrl(): string {
   return raw.replace(/\/+$/, "");
 }
 
+export function isAbortError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "AbortError") {
+    return true;
+  }
+  if (error instanceof Error && error.name === "AbortError") {
+    return true;
+  }
+  return false;
+}
+
 async function requestJson<T>(
   path: string,
   options: RequestInit = {},
@@ -48,10 +58,15 @@ async function requestJson<T>(
   const controller = new AbortController();
   const externalSignal = options.signal;
 
-  const abortFromExternal = () => controller.abort();
+  const abortFromExternal = () => {
+    const reason =
+      externalSignal?.reason ??
+      new DOMException("Request cancelled", "AbortError");
+    controller.abort(reason);
+  };
   if (externalSignal) {
     if (externalSignal.aborted) {
-      controller.abort();
+      abortFromExternal();
     } else {
       externalSignal.addEventListener("abort", abortFromExternal, {
         once: true,
@@ -59,7 +74,16 @@ async function requestJson<T>(
     }
   }
 
-  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timeoutId = window.setTimeout(
+    () =>
+      controller.abort(
+        new DOMException(
+          `Request timed out after ${Math.round(timeoutMs / 1000)}s`,
+          "TimeoutError"
+        )
+      ),
+    timeoutMs
+  );
 
   try {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
@@ -185,7 +209,7 @@ export async function getMatchDetail(
   return requestJson<MatchDetailResponse>(
     `/api/v1/matches/${encodeURIComponent(id)}`,
     { method: "GET", signal },
-    10000
+    15000
   );
 }
 
@@ -202,7 +226,7 @@ export async function getMatchFrames(
   return requestJson<MatchFramesResponse>(
     `/api/v1/matches/${encodeURIComponent(id)}/frames?${query.toString()}`,
     { method: "GET", signal },
-    20000
+    30000
   );
 }
 
@@ -213,7 +237,7 @@ export async function getMatchEvents(
   return requestJson<MatchEventsResponse>(
     `/api/v1/matches/${encodeURIComponent(id)}/events`,
     { method: "GET", signal },
-    10000
+    15000
   );
 }
 
